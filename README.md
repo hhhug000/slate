@@ -1,0 +1,77 @@
+# Slate
+
+An infinite-canvas whiteboard, built with Python 3, GTK4 and libadwaita.
+It is made for notes, drawing, and teaching with a drawing tablet.
+
+## Run
+
+From the source tree, no install needed:
+
+```sh
+./run.py                     # empty notebook
+./run.py lesson.slate        # open a notebook
+./run.py --debug-input       # log pen/mouse events to the terminal
+```
+
+Or install the `slate` command. PyGObject comes from your distro, so the
+environment must see system packages:
+
+```sh
+pipx install --system-site-packages .    # or: pip install --user .
+slate
+```
+
+Run the tests with `python3 -m unittest discover -s tests -t .`
+
+## Tablet troubleshooting
+
+Start with `./run.py --debug-input` and draw a short line.
+Each press prints which path handled it and what the event carried.
+
+- **`stylus down` lines with pressure.** The pen works through the stylus gesture.
+- **Only `drag begin` lines, with `tool=pen` and a pressure value.** The pen works through the fallback path and still has pressure.
+- **Only `stylus hover` lines, then `pressure-tip down`.** The compositor never sends a tip press, so Slate starts and ends strokes from pen pressure alone. This happens with the official XP-Pen driver when the tip is mapped to a mouse click.
+- **`tool=None` and no pressure.** The tablet driver is sending plain mouse events. With the official XP-Pen driver, switch the work area out of mouse mode in its settings.
+
+Slate needs GTK 4.12 or newer and libadwaita 1.5 or newer.
+That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
+
+## System packages
+
+| Distro | Command |
+| --- | --- |
+| Ubuntu / Debian | `sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1` |
+| Fedora | `sudo dnf install python3-gobject python3-cairo gtk4 libadwaita` |
+| Arch Linux | `sudo pacman -S python-gobject python-cairo gtk4 libadwaita` |
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Draw | Stylus tip, or left mouse drag |
+| Erase whole strokes | Stylus eraser tip, or the Eraser tool |
+| Pan | Middle-mouse drag, Space + drag, or two-finger touchpad scroll |
+| Zoom at cursor | Mouse wheel, Ctrl + touchpad scroll, or pinch |
+| Zoom in / out / reset | Ctrl + `+`, Ctrl + `-`, Ctrl + 0 |
+| New / close page | Ctrl+T / Ctrl+W |
+| Rename page | F2, or right-click the tab |
+| Undo / redo | Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) |
+| Pen / eraser tool | Ctrl+1 / Ctrl+2 |
+| Open / save / save as | Ctrl+O / Ctrl+S / Ctrl+Shift+S |
+
+## Code layout
+
+| Module | Contents |
+| --- | --- |
+| `slate/app.py` | `SlateApp`, keyboard shortcuts, `main()` |
+| `slate/window.py` | `SlateWindow`: tabs, header bar, dialogs, save and open |
+| `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |
+| `slate/stylus.py` | Pressure, tilt, backlog and event-history helpers |
+| `slate/render.py` | Cairo stroke and dot-grid drawing |
+| `slate/model.py` | `Stroke`, `Page`, undo and redo history |
+| `slate/storage.py` | `.slate` JSON serialization |
+
+## File format
+
+A `.slate` file is JSON. It stores every page's title, view position, zoom, and strokes.
+Each stroke has an RGBA color and a list of `[x, y, width]` points in world units.

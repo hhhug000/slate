@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "slate-whiteboard"
+version = "0.2.0"
+description = "An infinite-canvas whiteboard with drawing-tablet support (GTK4 + libadwaita)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+# PyGObject and pycairo come from the distro packages (see README);
+# they are intentionally not listed here so pip never tries to build them.
+dependencies = []
+
+[project.scripts]
+slate = "slate.app:main"
+
+[project.gui-scripts]
+slate-gui = "slate.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

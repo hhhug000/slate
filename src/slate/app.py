@@ -1,0 +1,60 @@
+"""SlateApp: application object, accelerators and the entry point."""
+
+import sys
+
+from gi.repository import Adw, Gdk, Gio, Gtk
+
+from slate import stylus
+from slate.constants import APP_ID, CSS
+from slate.window import SlateWindow
+
+
+class SlateApp(Adw.Application):
+    ACCELS = {
+        "win.new-page": ["<Control>t"],
+        "win.close-page": ["<Control>w"],
+        "win.undo": ["<Control>z"],
+        "win.redo": ["<Control><Shift>z", "<Control>y"],
+        "win.save": ["<Control>s"],
+        "win.save-as": ["<Control><Shift>s"],
+        "win.open": ["<Control>o"],
+        "win.rename-page": ["F2"],
+        "win.reset-view": ["<Control>0"],
+        "win.zoom-in": ["<Control>plus", "<Control>equal", "<Control>KP_Add"],
+        "win.zoom-out": ["<Control>minus", "<Control>KP_Subtract"],
+        "win.tool::pen": ["<Control>1"],
+        "win.tool::eraser": ["<Control>2"],
+        "window.close": ["<Control>q"],
+    }
+
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        provider = Gtk.CssProvider()
+        provider.load_from_string(CSS)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+        for action, accels in self.ACCELS.items():
+            self.set_accels_for_action(action, accels)
+
+    def do_activate(self):
+        window = self.get_active_window() or SlateWindow(self)
+        window.present()
+
+    def do_open(self, files, _n_files, _hint):
+        for gfile in files:
+            window = SlateWindow(self)
+            window.load(gfile)
+            window.present()
+
+
+def main(argv=None):
+    argv = list(sys.argv if argv is None else argv)
+    if "--debug-input" in argv:
+        argv.remove("--debug-input")
+        stylus.DEBUG_INPUT = True
+        print("[slate input] logging pen/mouse events to stderr", file=sys.stderr, flush=True)
+    return SlateApp().run(argv)
