@@ -1,6 +1,7 @@
 """InfiniteCanvas: a pannable, zoomable Gtk.DrawingArea bound to one Page."""
 
 import math
+import time
 
 import cairo
 from gi.repository import Gdk, Gtk
@@ -23,15 +24,8 @@ from slate.render import draw_dot_grid, draw_stroke
 # Input sources that can own a gesture.
 STYLUS, DRAG, MIDDLE, TIP = "stylus", "drag", "middle", "pressure-tip"
 
-
-class _TipFallback:
-    """Process-wide switch for the pressure-tip fallback.
-
-    Once any real stylus "down" press is seen, the compositor delivers tip
-    presses properly and the fallback is disabled for the rest of the run.
-    """
-
-    real_down_seen = False
+TIP_STALE_SECONDS = 0.3  # a pressure-tip stroke with no events for this long is over
+PAN_BUTTONS = (Gdk.BUTTON_MIDDLE, Gdk.BUTTON_SECONDARY)  # incl. pen barrel buttons
 
 
 class InfiniteCanvas(Gtk.DrawingArea):
@@ -55,6 +49,11 @@ class InfiniteCanvas(Gtk.DrawingArea):
       Wayland) never deliver a tip press to GTK; the pen only hovers. Hover
       events still carry pressure, so a stroke starts when pressure rises
       above TIP_ON_PRESSURE and ends when it drops below TIP_OFF_PRESSURE.
+      After any stroke the fallback re-arms only once pressure falls back
+      below TIP_OFF_PRESSURE, so it never restarts a stroke on lift-off.
+    * Self-healing: if the controller that owns a gesture is no longer
+      active (its release was never delivered, e.g. a pen leaving
+      proximity mid-pan), the next press recovers instead of being ignored.
     """
 
     def __init__(self, page, tools, on_changed):
@@ -83,6 +82,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self._cache_key = None
         self._hover_logged = 0
         self._debug_n = 0
+        self._tip_armed = True
+        self._tip_last_event = 0.0
 
         # Tablet pen: pressure, tilt, backlog, eraser tip.
         pen = Gtk.GestureStylus()
@@ -98,14 +99,18 @@ class InfiniteCanvas(Gtk.DrawingArea):
         drag.connect("drag-begin", self._on_drag_begin)
         drag.connect("drag-update", self._on_drag_update)
         drag.connect("drag-end", lambda *_: self._input_end(DRAG))
+        drag.connect("cancel", lambda *_: self._input_end(DRAG))
         self.add_controller(drag)
 
-        # Middle-button pan.
-        pan = Gtk.GestureDrag(button=Gdk.BUTTON_MIDDLE)
+        # Middle/right-button pan (mouse, or the pen's barrel buttons).
+        pan = Gtk.GestureDrag(button=0)
         pan.connect("drag-begin", self._on_pan_begin)
         pan.connect("drag-update", self._on_pan_update)
         pan.connect("drag-end", lambda *_: self._input_end(MIDDLE))
+        pan.connect("cancel", lambda *_: self._input_end(MIDDLE))
         self.add_controller(pan)
+
+        self._gestures = {STYLUS: pen, DRAG: drag, MIDDLE: pan}
 
         scroll = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES)
         scroll.connect("scroll", self._on_scroll)
@@ -190,8 +195,25 @@ class InfiniteCanvas(Gtk.DrawingArea):
 
     # ----- shared input pipeline ---------------------------------------------
 
+    def _owner_is_stale(self):
+        owner = self._owner
+        if owner == TIP:
+            return time.monotonic() - self._tip_last_event > TIP_STALE_SECONDS
+        gesture = self._gestures.get(owner)
+        return gesture is not None and not gesture.is_active()
+
+    def _recover_if_stale(self):
+        """Finish a gesture whose release never arrived. Returns True if idle."""
+        if self._owner is None:
+            return True
+        if self._owner_is_stale():
+            stylus.debug(f"recovering from stale owner={self._owner} mode={self._mode}")
+            self._finish()
+            return True
+        return False
+
     def _input_begin(self, owner, x, y, pressure, tilt, erase):
-        if self._owner is not None:
+        if not self._recover_if_stale():
             return False
         self._owner = owner
         self._press_pos = (x, y)
@@ -235,6 +257,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
 
     def _finish(self):
         mode = self._mode
+        if self._owner is not None:
+            self._tip_armed = False  # re-armed once the pen is lifted
         self._owner = None
         self._mode = None
         if mode == "draw" and self._live is not None:
@@ -324,8 +348,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
         eraser = stylus.is_eraser(gesture.get_device_tool())
         pressure, tilt = stylus.gesture_axes(gesture)
         stylus.debug(f"stylus down ({x:.0f},{y:.0f}) p={pressure:.2f} tilt={tilt:.2f} eraser={eraser} owner={self._owner}")
-        _TipFallback.real_down_seen = True
-        if self._owner in (DRAG, TIP):
+        if self._owner in (DRAG, TIP) and not self._owner_is_stale():
             # A fallback path saw this press first: hand it to the stylus.
             self._owner = STYLUS
             if eraser and self._mode == "draw":
@@ -353,15 +376,14 @@ class InfiniteCanvas(Gtk.DrawingArea):
                 f"pressure={'%.3f' % pressure if ok else 'n/a'} owner={self._owner}"
             )
         self._hover_logged += 1
-        if _TipFallback.real_down_seen:
-            return
-        if self._owner is None:
-            if ok and pressure >= TIP_ON_PRESSURE:
-                stylus.debug(f"pressure-tip down ({x:.0f},{y:.0f}) p={pressure:.3f}")
-                _p, tilt = stylus.gesture_axes(gesture)
-                self._input_begin(TIP, x, y, pressure, tilt, stylus.is_eraser(gesture.get_device_tool()))
-        elif self._owner == TIP:
-            if not ok or pressure <= TIP_OFF_PRESSURE:
+        lifted = not ok or pressure <= TIP_OFF_PRESSURE
+        if self._owner == TIP and self._owner_is_stale():
+            # The lift-off of the previous stroke was never seen.
+            stylus.debug("pressure-tip stroke went stale; finishing it")
+            self._finish()
+        if self._owner == TIP:
+            self._tip_last_event = time.monotonic()
+            if lifted:
                 stylus.debug(f"pressure-tip up ({x:.0f},{y:.0f})")
                 self._input_end(TIP)
             else:
@@ -369,6 +391,17 @@ class InfiniteCanvas(Gtk.DrawingArea):
                 samples = stylus.gesture_backlog(gesture)
                 samples.append((x, y, pressure, tilt))
                 self._input_move(TIP, samples)
+            return
+        if lifted:
+            if not self._tip_armed:
+                stylus.debug("pressure-tip re-armed")
+            self._tip_armed = True
+            return
+        if self._tip_armed and pressure >= TIP_ON_PRESSURE and self._recover_if_stale():
+            stylus.debug(f"pressure-tip down ({x:.0f},{y:.0f}) p={pressure:.3f}")
+            self._tip_last_event = time.monotonic()
+            _p, tilt = stylus.gesture_axes(gesture)
+            self._input_begin(TIP, x, y, pressure, tilt, stylus.is_eraser(gesture.get_device_tool()))
 
     def _on_stylus_up(self, gesture, x, y):
         stylus.debug(f"stylus up ({x:.0f},{y:.0f}) owner={self._owner}")
@@ -396,9 +429,14 @@ class InfiniteCanvas(Gtk.DrawingArea):
         samples.append((x, y, pressure, tilt))
         self._input_move(DRAG, samples)
 
-    # ----- middle-button pan ----------------------------------------------------
+    # ----- middle/right-button pan ----------------------------------------------------
 
     def _on_pan_begin(self, gesture, x, y):
+        button = gesture.get_current_button()
+        stylus.debug(f"pan begin button={button} owner={self._owner}")
+        if button not in PAN_BUTTONS:
+            gesture.set_state(Gtk.EventSequenceState.DENIED)
+            return
         self._drag_origin = (x, y)
         if self._input_begin(MIDDLE, x, y, 0.0, 0.0, False):
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
@@ -406,6 +444,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
             gesture.set_state(Gtk.EventSequenceState.DENIED)
 
     def _on_pan_update(self, gesture, dx, dy):
+        if self._owner != MIDDLE:
+            return
         ox, oy = self._drag_origin
         self._input_move(MIDDLE, [(ox + dx, oy + dy, 0.0, 0.0)])
 
