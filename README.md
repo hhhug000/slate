@@ -87,6 +87,7 @@ Undo brings back a deleted layer.
 | Line / shape / text | Ctrl+4 / Ctrl+5 / Ctrl+6 |
 | Thinner / thicker stroke | Ctrl+[ / Ctrl+], or the slider in the floating toolbar |
 | Home | Ctrl+H |
+| Fullscreen | F11, or the button in the top bar |
 | Import / export open tabs | Ctrl+O / Ctrl+S |
 
 ## Code layout

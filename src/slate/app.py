@@ -14,6 +14,7 @@ class SlateApp(Adw.Application):
     ACCELS = {
         "win.home": ["<Control>h", "<Alt>Home"],
         "win.layers": ["<Control>l"],
+        "win.fullscreen": ["F11"],
         "win.new-page": ["<Control>t"],
         "win.close-page": ["<Control>w"],
         "win.undo": ["<Control>z"],

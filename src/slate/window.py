@@ -93,6 +93,10 @@ class SlateWindow(Adw.ApplicationWindow):
         self.clear_button = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Clear Layer",
                                        action_name="win.clear-page")
         header.pack_end(self.clear_button)
+        self.fullscreen_button = Gtk.Button(icon_name="view-fullscreen-symbolic", tooltip_text="Fullscreen (F11)",
+                                            action_name="win.fullscreen", focus_on_click=False)
+        header.pack_end(self.fullscreen_button)
+        self.connect("notify::fullscreened", self._on_fullscreen_changed)
         self.layers_button = Gtk.ToggleButton(label="Layers", tooltip_text="Layers (Ctrl+L)",
                                               action_name="win.layers", focus_on_click=False)
         header.pack_end(self.layers_button)
@@ -150,6 +154,7 @@ class SlateWindow(Adw.ApplicationWindow):
 
     def _install_actions(self):
         simple = {
+            "fullscreen": lambda *_: self.toggle_fullscreen(),
             "home": lambda *_: self.toggle_home(),
             "new-page": lambda *_: self.new_page(),
             "close-page": lambda *_: self.in_editor() and self._close_tab(self.tab_view.get_selected_page()),
@@ -247,6 +252,18 @@ class SlateWindow(Adw.ApplicationWindow):
         self.floatbar.set_width(self.tools.base_width * factor)
 
     # ----- views --------------------------------------------------------------
+
+    def toggle_fullscreen(self):
+        if self.is_fullscreen():
+            self.unfullscreen()
+        else:
+            self.fullscreen()
+
+    def _on_fullscreen_changed(self, *_):
+        # Also runs when the desktop changes the state itself.
+        full = self.is_fullscreen()
+        self.fullscreen_button.set_icon_name("view-restore-symbolic" if full else "view-fullscreen-symbolic")
+        self.fullscreen_button.set_tooltip_text("Leave Fullscreen (F11)" if full else "Fullscreen (F11)")
 
     def in_editor(self):
         return self.stack.get_visible_child_name() == "editor"
