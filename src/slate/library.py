@@ -74,7 +74,7 @@ class Library:
         """A fresh Entry for editing. Raises OSError or ValueError."""
         return self._read(canvas_id)
 
-    def save(self, canvas_id, page, items=None, modified=None):
+    def save(self, canvas_id, page, overrides=None, modified=None):
         """Write a canvas; returns the "modified" time stored. Raises OSError."""
         modified = time.time() if modified is None else modified
         document = {
@@ -82,7 +82,7 @@ class Library:
             "version": FILE_VERSION,
             "modified": modified,
             "selected": 0,
-            "pages": [page_to_dict(page, items)],
+            "pages": [page_to_dict(page, overrides)],
         }
         os.makedirs(self.directory, exist_ok=True)
         target = self.path(canvas_id)
@@ -104,9 +104,10 @@ class Library:
 class Document:
     """Save bookkeeping for one open canvas.
 
-    A brand-new canvas is only written once it has content or a name, so
-    opening and closing blank tabs does not litter the library. Panning or
-    zooming is saved without bumping the "modified" time.
+    A brand-new canvas is only written once it has content, extra layers or a
+    name, so opening and closing blank tabs does not litter the library.
+    Panning, zooming or selecting a layer is saved without bumping the
+    "modified" time.
     """
 
     def __init__(self, page, canvas_id=None, modified=0.0):
@@ -118,22 +119,22 @@ class Document:
         self._mark_saved()
 
     def _view(self):
-        return (self.page.offset_x, self.page.offset_y, self.page.scale)
+        return (self.page.offset_x, self.page.offset_y, self.page.scale, self.page.active)
 
     def _mark_saved(self):
         self._saved_content = (self.page.version, self.page.title)
         self._saved_view = self._view()
 
-    def save(self, library, items=None, force=False):
+    def save(self, library, overrides=None, force=False):
         """Write if anything changed. Raises OSError, leaving it unsaved."""
-        items = self.page.items if items is None else items
         content_changed = self._saved_content != (self.page.version, self.page.title)
         if not self.stored:
-            if not (force or items or self.renamed):
+            has_content = self.page.has_items() or any((overrides or {}).values())
+            if not (force or has_content or self.renamed or len(self.page.layers) > 1):
                 return
         elif not (force or content_changed or self._saved_view != self._view()):
             return
         touch = force or content_changed or not self.stored
-        self.modified = library.save(self.id, self.page, items, None if touch else self.modified)
+        self.modified = library.save(self.id, self.page, overrides, None if touch else self.modified)
         self.stored = True
         self._mark_saved()

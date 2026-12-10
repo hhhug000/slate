@@ -6,6 +6,7 @@ from slate import __version__
 from slate.canvas import InfiniteCanvas
 from slate.floatbar import FloatingToolbar
 from slate.home import HomeView
+from slate.layers import LayersPanel
 from slate.library import Document, Library
 from slate.model import Page
 from slate.toolopts import ToolOptions
@@ -25,6 +26,7 @@ class SlateWindow(Adw.ApplicationWindow):
         self.library = library or Library()
         self.file = None  # last export target, only used to suggest a name
         self._autosave_source = None
+        self._hidden_toast = None
         self._close_confirmed = False
         self._menu_page = None
 
@@ -76,7 +78,7 @@ class SlateWindow(Adw.ApplicationWindow):
         section = Gio.Menu()
         section.append("New Page", "win.new-page")
         section.append("Rename Page…", "win.rename-page")
-        section.append("Clear Page", "win.clear-page")
+        section.append("Clear Layer", "win.clear-page")
         section.append("Reset View", "win.reset-view")
         menu.append_section(None, section)
         section = Gio.Menu()
@@ -88,9 +90,12 @@ class SlateWindow(Adw.ApplicationWindow):
         menu.append_section(None, section)
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Main Menu", primary=True))
 
-        self.clear_button = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Clear Page",
+        self.clear_button = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Clear Layer",
                                        action_name="win.clear-page")
         header.pack_end(self.clear_button)
+        self.layers_button = Gtk.ToggleButton(label="Layers", tooltip_text="Layers (Ctrl+L)",
+                                              action_name="win.layers", focus_on_click=False)
+        header.pack_end(self.layers_button)
         self.select_button = Gtk.ToggleButton(label="Select", focus_on_click=False, visible=False)
         self.select_button.connect("toggled", lambda b: self.home.set_selecting(b.get_active()))
         header.pack_end(self.select_button)
@@ -121,6 +126,16 @@ class SlateWindow(Adw.ApplicationWindow):
         bars.append(self.floatbar)
         canvas_area = Gtk.Overlay(child=self.tab_view)
         canvas_area.add_overlay(bars)
+        self.layers_panel = LayersPanel({
+            "select": self._select_layer,
+            "toggle": self._toggle_layer,
+            "add": lambda: self._layer_edit(lambda page: page.add_layer()),
+            "up": lambda: self._layer_edit(lambda page: page.move_layer(page.layer, 1)),
+            "down": lambda: self._layer_edit(lambda page: page.move_layer(page.layer, -1)),
+            "rename": self._rename_layer,
+            "delete": self._delete_layer,
+        })
+        canvas_area.add_overlay(self.layers_panel)
         self.home = HomeView(self.new_page, self.open_canvases, self._rename_canvas, self._delete_canvases)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
         self.stack.add_named(canvas_area, "editor")
@@ -169,6 +184,10 @@ class SlateWindow(Adw.ApplicationWindow):
             action = Gio.SimpleAction.new_stateful(name, GLib.VariantType.new("s"), GLib.Variant("s", initial))
             action.connect("change-state", handler)
             self.add_action(action)
+
+        layers = Gio.SimpleAction.new_stateful("layers", None, GLib.Variant("b", False))
+        layers.connect("change-state", self._on_layers_state)
+        self.add_action(layers)
 
         # Boolean options: activating the action toggles it.
         for name, attr in (("pressure", "pressure"), ("dashed", "dashed")):
@@ -235,7 +254,7 @@ class SlateWindow(Adw.ApplicationWindow):
     def _set_view(self, name):
         editor = name == "editor"
         self.stack.set_visible_child_name(name)
-        for widget in (self.tab_bar, self.history_box, self.clear_button):
+        for widget in (self.tab_bar, self.history_box, self.clear_button, self.layers_button):
             widget.set_visible(editor)
         self.select_button.set_visible(not editor)
         if editor:
@@ -300,7 +319,8 @@ class SlateWindow(Adw.ApplicationWindow):
         if document is None:
             document = Document(page or Page(self._next_page_title()))
         page = document.page
-        canvas = InfiniteCanvas(page, self.tools, lambda: self._on_canvas_changed(), on_press=self._on_any_press)
+        canvas = InfiniteCanvas(page, self.tools, lambda: self._on_canvas_changed(), on_press=self._on_any_press,
+                                on_blocked=self._on_blocked)
         canvas.document = document
         tab = self.tab_view.append(canvas)
         tab.set_title(page.title)
@@ -363,9 +383,9 @@ class SlateWindow(Adw.ApplicationWindow):
         GLib.idle_add(go_home_if_empty)
         return True
 
-    def _ask_name(self, current, apply):
+    def _ask_name(self, current, apply, heading="Rename Page"):
         entry = Gtk.Entry(text=current, activates_default=True)
-        dialog = Adw.AlertDialog(heading="Rename Page", extra_child=entry)
+        dialog = Adw.AlertDialog(heading=heading, extra_child=entry)
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("rename", "Rename")
         dialog.set_response_appearance("rename", Adw.ResponseAppearance.SUGGESTED)
@@ -460,7 +480,7 @@ class SlateWindow(Adw.ApplicationWindow):
 
     def _save_canvas(self, canvas):
         try:
-            canvas.document.save(self.library, canvas.items_for_save())
+            canvas.document.save(self.library, canvas.overrides_for_save())
         except OSError as exc:
             self._toast(f"Could not save “{canvas.page.title}”: {exc.strerror or exc}")
             return False
@@ -488,6 +508,56 @@ class SlateWindow(Adw.ApplicationWindow):
         self.flush()
         return GLib.SOURCE_REMOVE
 
+    # ----- layers -------------------------------------------------------------
+
+    def _on_layers_state(self, action, value):
+        action.set_state(value)
+        self.layers_panel.set_visible(value.get_boolean())
+        self._refresh_layers()
+
+    def _refresh_layers(self):
+        if self.layers_panel.get_visible():
+            canvas = self.current_canvas()
+            self.layers_panel.refresh(canvas.page if canvas else None)
+
+    def _layer_edit(self, change):
+        """Apply a change to the current page's layers and update everything."""
+        canvas = self.current_canvas()
+        if canvas is None:
+            return
+        canvas.cancel_gesture()  # typed text stays on the layer it was typed on
+        change(canvas.page)
+        canvas.queue_draw()
+        self._on_canvas_changed()
+
+    def _select_layer(self, layer):
+        self._layer_edit(lambda page: page.set_active(layer))
+
+    def _toggle_layer(self, layer):
+        self._layer_edit(lambda page: page.set_layer_visible(layer, not layer.visible))
+
+    def _rename_layer(self):
+        canvas = self.current_canvas()
+        if canvas is None:
+            return
+        layer = canvas.page.layer
+        self._ask_name(layer.name, lambda name: self._layer_edit(lambda page: page.rename_layer(layer, name)),
+                       heading="Rename Layer")
+
+    def _delete_layer(self):
+        canvas = self.current_canvas()
+        if canvas is None or len(canvas.page.layers) < 2:
+            return
+        layer = canvas.page.layer
+        self._layer_edit(lambda page: page.delete_layer(layer))
+        self.toasts.add_toast(Adw.Toast(title=f"Deleted “{layer.name}”", use_markup=False,
+                                        button_label="Undo", action_name="win.undo", timeout=5))
+
+    def _on_blocked(self):
+        if self._hidden_toast is None:
+            self._hidden_toast = Adw.Toast(title="This layer is hidden. Show it to edit it.", timeout=3)
+        self.toasts.add_toast(self._hidden_toast)
+
     # ----- history & editing --------------------------------------------------
 
     def _history(self, which):
@@ -508,7 +578,7 @@ class SlateWindow(Adw.ApplicationWindow):
         if canvas.page.clear():
             canvas.queue_draw()
             self._on_canvas_changed()
-            toast = Adw.Toast(title="Page cleared", button_label="Undo", action_name="win.undo", timeout=4)
+            toast = Adw.Toast(title="Layer cleared", button_label="Undo", action_name="win.undo", timeout=4)
             self.toasts.add_toast(toast)
 
     def _on_canvas_changed(self):
@@ -520,7 +590,8 @@ class SlateWindow(Adw.ApplicationWindow):
         page = canvas.page if canvas else None
         self.lookup_action("undo").set_enabled(bool(page and page.can_undo()))
         self.lookup_action("redo").set_enabled(bool(page and page.can_redo()))
-        self.lookup_action("clear-page").set_enabled(bool(page and page.items))
+        self.lookup_action("clear-page").set_enabled(bool(page and page.items and page.layer.visible))
+        self._refresh_layers()
 
     # ----- keyboard: Space-to-pan ---------------------------------------------
 

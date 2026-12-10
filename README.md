@@ -56,6 +56,14 @@ Closing a tab keeps the canvas. Deleting one from Home moves it to the trash.
 **Export Open Tabs** writes the open tabs to a single `.slate` file.
 **Import** adds a file's pages to the library as new canvases.
 
+## Layers
+
+The **Layers** button (Ctrl+L) opens a panel. Layers are listed top first.
+Tap a name to select it and the eye to hide or show it.
+The buttons below add, move up or down, rename and delete the selected layer.
+Drawing, erasing, text editing and Clear only affect the selected layer.
+Undo brings back a deleted layer.
+
 ## Controls
 
 | Action | Input |
@@ -89,6 +97,7 @@ Closing a tab keeps the canvas. Deleting one from Home moves it to the trash.
 | `slate/window.py` | `SlateWindow`: tabs, header bar, dialogs, autosave, import and export |
 | `slate/home.py` | Home grid of canvases |
 | `slate/library.py` | On-disk canvas library |
+| `slate/layers.py` | Layers panel |
 | `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |
 | `slate/floatbar.py` | Floating toolbar: tools, color dot, thickness slider |
 | `slate/toolopts.py` | Per-tool options bar |
@@ -100,6 +109,7 @@ Closing a tab keeps the canvas. Deleting one from Home moves it to the trash.
 
 ## File format
 
-A `.slate` file is JSON (version 2). It stores every page's title, view position, zoom, and items.
+A `.slate` file is JSON (version 3). It stores every page's title, view position, zoom, and layers.
+Each layer has a name, visibility and items.
 An item has a `type` (`stroke`, `line`, `shape` or `text`), an RGBA color, and its geometry in world units.
-Version 1 files still open.
+Version 1 and 2 files still open, as a single layer.

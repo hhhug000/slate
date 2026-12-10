@@ -2,7 +2,7 @@
 
 APP_ID = "io.github.slate_whiteboard.Slate"
 FILE_FORMAT = "slate"
-FILE_VERSION = 2
+FILE_VERSION = 3
 
 # Palette, shown as a grid: one column per hue, rows light / normal / dark.
 _HUES = (
@@ -63,6 +63,9 @@ CSS = """
                     background-color: @popover_bg_color; color: @popover_fg_color;
                     box-shadow: 0 2px 10px alpha(black, 0.18), 0 0 0 1px alpha(black, 0.08); }
 .floating-toolbar separator { margin: 6px 2px; }
+.layers-panel { min-width: 220px; }
+.layer-row { border-radius: 9px; }
+.layer-row.selected-layer { background-color: alpha(@accent_bg_color, 0.35); }
 .canvas-card { padding: 8px; }
 .canvas-card.ticked { box-shadow: 0 0 0 3px @accent_bg_color; }
 .thumbnail { border-radius: 8px; }

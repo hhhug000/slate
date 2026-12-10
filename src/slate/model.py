@@ -358,31 +358,73 @@ def erase_item(item, centers, radius):
     return []
 
 
-class Page:
-    """One infinite canvas: items, view transform and undo history.
+class Layer:
+    """A named, hideable stack of items. Page.layers[0] is the bottom one."""
 
-    History actions:
+    def __init__(self, name="Layer 1", items=None, visible=True):
+        self.name = name
+        self.items = list(items or [])
+        self.visible = visible
+
+
+class Page:
+    """One infinite canvas: layers, view transform and undo history.
+
+    `items` is always the *selected* layer's list, so drawing, erasing and
+    clearing can only affect that layer.
+
+    Undo entries are (layer, action):
       ("add", item)
       ("erase", [(index, item), ...])   in removal order
       ("clear", [item, ...])
       ("replace", items_before, items_after)   pixel eraser, text edits
+    and, with layer None, for adding/deleting/reordering layers:
+      ("layers", layers_before, layers_after, active_before, active_after)
+    Renaming and hiding are not part of undo.
     """
 
-    def __init__(self, title="Page 1", items=None, view=(0.0, 0.0, 1.0)):
+    def __init__(self, title="Page 1", items=None, view=(0.0, 0.0, 1.0), layers=None, active=0):
         self.title = title
-        self.items = list(items or [])
+        self.layers = list(layers) if layers else [Layer("Layer 1", items)]
+        self.active = active if 0 <= active < len(self.layers) else len(self.layers) - 1
         self.offset_x, self.offset_y, self.scale = view
         self.undo_stack = []
         self.redo_stack = []
-        self.version = 0  # bumped on every item-list change (render cache key)
+        self.version = 0  # bumped on every visible or saved change (render cache key)
+
+    # ----- the selected layer -----------------------------------------------
+
+    @property
+    def layer(self):
+        return self.layers[self.active]
+
+    @property
+    def items(self):
+        return self.layer.items
+
+    @items.setter
+    def items(self, value):
+        self.layer.items = value
+
+    def visible_items(self):
+        """Every item on screen, bottom layer first."""
+        return [item for layer in self.layers if layer.visible for item in layer.items]
+
+    def has_items(self):
+        return any(layer.items for layer in self.layers)
 
     def _changed(self):
         self.version += 1
 
-    def push(self, action):
-        self.undo_stack.append(action)
+    def _record(self, entry):
+        self.undo_stack.append(entry)
         self.redo_stack.clear()
         self._changed()
+
+    # ----- items ---------------------------------------------------------------
+
+    def push(self, action):
+        self._record((self.layer, action))
 
     def add_item(self, item):
         self.items.append(item)
@@ -406,12 +448,67 @@ class Page:
         self._changed()
 
     def clear(self):
+        """Empty the selected layer."""
         if not self.items:
             return False
         old = self.items
         self.items = []
         self.push(("clear", old))
         return True
+
+    # ----- layers --------------------------------------------------------------
+
+    def set_active(self, layer):
+        self.active = self.layers.index(layer)
+
+    def _restructure(self, layers, active_layer):
+        before, was_active = list(self.layers), self.layer
+        self.layers = layers
+        self.set_active(active_layer)
+        self._record((None, ("layers", before, list(layers), was_active, active_layer)))
+
+    def add_layer(self):
+        """New empty layer above the selected one, which becomes selected."""
+        names = {layer.name for layer in self.layers}
+        n = len(self.layers) + 1
+        while f"Layer {n}" in names:
+            n += 1
+        layer = Layer(f"Layer {n}")
+        layers = list(self.layers)
+        layers.insert(self.active + 1, layer)
+        self._restructure(layers, layer)
+        return layer
+
+    def delete_layer(self, layer):
+        """Delete a layer; the last remaining one cannot be deleted."""
+        if len(self.layers) < 2:
+            return False
+        index = self.layers.index(layer)
+        layers = [other for other in self.layers if other is not layer]
+        active = self.layer if self.layer is not layer else layers[max(0, index - 1)]
+        self._restructure(layers, active)
+        return True
+
+    def move_layer(self, layer, step):
+        """Move up (step > 0) or down (step < 0) in the stack."""
+        index = self.layers.index(layer)
+        target = min(len(self.layers) - 1, max(0, index + step))
+        if target == index:
+            return False
+        layers = list(self.layers)
+        layers.insert(target, layers.pop(index))
+        self._restructure(layers, self.layer)
+        return True
+
+    def rename_layer(self, layer, name):
+        layer.name = name
+        self._changed()
+
+    def set_layer_visible(self, layer, visible):
+        layer.visible = visible
+        self._changed()
+
+    # ----- undo / redo ----------------------------------------------------------
 
     def can_undo(self):
         return bool(self.undo_stack)
@@ -422,35 +519,45 @@ class Page:
     def undo(self):
         if not self.undo_stack:
             return False
-        action = self.undo_stack.pop()
-        kind, payload = action[0], action[1]
-        if kind == "add":
-            self.items.remove(payload)
-        elif kind == "erase":
-            for index, stroke in reversed(payload):
-                self.items.insert(index, stroke)
-        elif kind == "clear":
-            self.items = list(payload)
-        elif kind == "replace":
-            self.items = list(action[1])
-        self.redo_stack.append(action)
+        entry = self.undo_stack.pop()
+        layer, action = entry
+        kind = action[0]
+        if layer is None:
+            self.layers = list(action[1])
+            self.set_active(action[3])
+        else:
+            self.set_active(layer)  # show which layer is changing
+            if kind == "add":
+                layer.items.remove(action[1])
+            elif kind == "erase":
+                for index, item in reversed(action[1]):
+                    layer.items.insert(index, item)
+            elif kind in ("clear", "replace"):
+                layer.items = list(action[1])
+        self.redo_stack.append(entry)
         self._changed()
         return True
 
     def redo(self):
         if not self.redo_stack:
             return False
-        action = self.redo_stack.pop()
-        kind, payload = action[0], action[1]
-        if kind == "add":
-            self.items.append(payload)
-        elif kind == "erase":
-            for _index, stroke in payload:
-                self.items.remove(stroke)
-        elif kind == "clear":
-            self.items = []
-        elif kind == "replace":
-            self.items = list(action[2])
-        self.undo_stack.append(action)
+        entry = self.redo_stack.pop()
+        layer, action = entry
+        kind = action[0]
+        if layer is None:
+            self.layers = list(action[2])
+            self.set_active(action[4])
+        else:
+            self.set_active(layer)
+            if kind == "add":
+                layer.items.append(action[1])
+            elif kind == "erase":
+                for _index, item in action[1]:
+                    layer.items.remove(item)
+            elif kind == "clear":
+                layer.items = []
+            elif kind == "replace":
+                layer.items = list(action[2])
+        self.undo_stack.append(entry)
         self._changed()
         return True

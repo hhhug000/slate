@@ -1,13 +1,14 @@
 """Reading and writing .slate notebooks (JSON). No GTK imports.
 
-Version 2 stores every canvas item under "items" with a "type" field.
-Version 1 files ("strokes", no type) are still read.
+Version 3 stores each page as a list of "layers" (bottom first), each with
+a name, visibility and "items". Version 2 ("items" on the page) and version
+1 ("strokes", no type) files are still read as a single layer.
 """
 
 import json
 
 from slate.constants import FILE_FORMAT, FILE_VERSION, MAX_SCALE, MIN_SCALE
-from slate.model import FILL_MODES, SHAPE_KINDS, Line, Page, Shape, Stroke, TextItem
+from slate.model import FILL_MODES, SHAPE_KINDS, Layer, Line, Page, Shape, Stroke, TextItem
 
 
 def _r(value, digits=2):
@@ -104,12 +105,32 @@ def item_from_dict(data):
     raise ValueError(f"unknown item type {kind!r}")
 
 
-def page_to_dict(page, items=None):
+def page_to_dict(page, overrides=None):
+    """`overrides` maps a Layer to the item list to write instead of its own."""
+    overrides = overrides or {}
     return {
         "title": page.title,
         "view": {"x": _r(page.offset_x), "y": _r(page.offset_y), "scale": _r(page.scale, 5)},
-        "items": [item_to_dict(item) for item in (page.items if items is None else items)],
+        "active": page.active,
+        "layers": [
+            {
+                "name": layer.name,
+                "visible": layer.visible,
+                "items": [item_to_dict(item) for item in overrides.get(layer, layer.items)],
+            }
+            for layer in page.layers
+        ],
     }
+
+
+def _items_from(raw_items):
+    items = []
+    for raw in raw_items:
+        try:
+            items.append(item_from_dict(raw))
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+            continue  # skip a corrupt item rather than losing the notebook
+    return items
 
 
 def page_from_dict(data, fallback_title):
@@ -117,14 +138,18 @@ def page_from_dict(data, fallback_title):
     scale = float(view.get("scale", 1.0))
     if not MIN_SCALE <= scale <= MAX_SCALE:
         scale = 1.0
-    items = []
-    for raw in data.get("items", data.get("strokes", [])):
-        try:
-            items.append(item_from_dict(raw))
-        except (KeyError, TypeError, ValueError, IndexError, AttributeError):
-            continue  # skip a corrupt item rather than losing the notebook
+    layers = [
+        Layer(str(raw.get("name") or f"Layer {n}"), _items_from(raw.get("items", [])),
+              raw.get("visible", True) is not False)
+        for n, raw in enumerate(data.get("layers") or [], start=1)
+        if isinstance(raw, dict)
+    ]
+    if not layers:  # versions 1 and 2
+        layers = [Layer("Layer 1", _items_from(data.get("items", data.get("strokes", []))))]
+    active = data.get("active", 0)
     title = str(data.get("title") or fallback_title)
-    return Page(title, items, (float(view.get("x", 0.0)), float(view.get("y", 0.0)), scale))
+    return Page(title, view=(float(view.get("x", 0.0)), float(view.get("y", 0.0)), scale),
+                layers=layers, active=active if isinstance(active, int) else 0)
 
 
 def serialize_notebook(pages, selected_index=0):

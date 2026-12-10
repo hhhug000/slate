@@ -71,12 +71,13 @@ class InfiniteCanvas(Gtk.DrawingArea):
       proximity mid-pan), the next press recovers instead of being ignored.
     """
 
-    def __init__(self, page, tools, on_changed, on_press=None):
+    def __init__(self, page, tools, on_changed, on_press=None, on_blocked=None):
         super().__init__()
         self.page = page
         self.tools = tools
         self.on_changed = on_changed  # called after any item/history change
         self.on_press = on_press  # called when any press/tap starts on the canvas
+        self.on_blocked = on_blocked  # called on trying to edit a hidden layer
         self._text = None  # _TextEdit while typing
 
         self.set_hexpand(True)
@@ -101,7 +102,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self._press_pos = (0.0, 0.0)  # widget coords where the gesture began
         self._drag_origin = (0.0, 0.0)  # GestureDrag start point
         self._zoom_start_scale = 1.0
-        self._cache = None
+        self._cache = None  # background + layers up to the selected one
+        self._cache_above = None  # layers above the selected one (or None)
         self._cache_key = None
         self._hover_logged = 0
         self._debug_n = 0
@@ -209,11 +211,12 @@ class InfiniteCanvas(Gtk.DrawingArea):
     def reset_view(self):
         p = self.page
         p.scale = 1.0
-        if p.items:
-            x0 = min(s.min_x for s in p.items)
-            y0 = min(s.min_y for s in p.items)
-            x1 = max(s.max_x for s in p.items)
-            y1 = max(s.max_y for s in p.items)
+        items = p.visible_items()
+        if items:
+            x0 = min(s.min_x for s in items)
+            y0 = min(s.min_y for s in items)
+            x1 = max(s.max_x for s in items)
+            y1 = max(s.max_y for s in items)
             p.offset_x = self.get_width() / 2.0 - (x0 + x1) / 2.0
             p.offset_y = self.get_height() / 2.0 - (y0 + y1) / 2.0
         else:
@@ -262,6 +265,10 @@ class InfiniteCanvas(Gtk.DrawingArea):
             self.on_press()
         if self.tools.space_held or owner == MIDDLE:
             self._start_pan()
+        elif not self.page.layer.visible:
+            self._mode = "noop"  # nothing can be changed on a hidden layer
+            if self.on_blocked is not None:
+                self.on_blocked()
         elif erase or self.tools.is_eraser:
             self.commit_text()
             self._start_erase(x, y)
@@ -517,12 +524,13 @@ class InfiniteCanvas(Gtk.DrawingArea):
             self.on_changed()
         self.queue_draw()
 
-    def items_for_save(self):
-        """Page items, including existing text that is lifted out while edited."""
+    def overrides_for_save(self):
+        """Keep existing text in the file while it is lifted out for editing."""
+        if self._text is None or self._text.original is None:
+            return {}
         items = list(self.page.items)
-        if self._text is not None and self._text.original is not None:
-            items.insert(self._text.index, self._text.original)
-        return items
+        items.insert(self._text.index, self._text.original)
+        return {self.page.layer: items}
 
     def apply_tool_options(self):
         """Apply color / text size changes to the text being edited."""
@@ -781,40 +789,52 @@ class InfiniteCanvas(Gtk.DrawingArea):
 
     def _draw(self, _area, cr, width, height):
         page = self.page
-        key = (page.version, page.offset_x, page.offset_y, page.scale, width, height)
+        key = (page.version, page.active, page.offset_x, page.offset_y, page.scale, width, height)
         if self._cache is None or self._cache_key != key:
-            # Committed strokes are cached so drawing a live stroke only
-            # repaints one stroke on top of a bitmap.
-            self._cache = cr.get_target().create_similar(cairo.Content.COLOR, width, height)
-            self._render_committed(cairo.Context(self._cache), width, height)
+            # Committed items are cached so drawing a live stroke only repaints
+            # that stroke between two bitmaps, in its layer's place.
+            target = cr.get_target()
+            self._cache = target.create_similar(cairo.Content.COLOR, width, height)
+            below = cairo.Context(self._cache)
+            below.set_source_rgb(*BACKGROUND)
+            below.paint()
+            draw_dot_grid(below, width, height, page.offset_x, page.offset_y, page.scale)
+            self._render_layers(below, page.layers[:page.active + 1])
+            above = page.layers[page.active + 1:]
+            self._cache_above = None
+            if any(layer.visible and layer.items for layer in above):
+                self._cache_above = target.create_similar(cairo.Content.COLOR_ALPHA, width, height)
+                self._render_layers(cairo.Context(self._cache_above), above)
             self._cache_key = key
         cr.set_source_surface(self._cache, 0, 0)
         cr.paint()
-        if self._show_eraser_ring():
-            self._draw_eraser_ring(cr)
         live = self._live
         if (live is not None and not (isinstance(live, Stroke) and not live.points)) or self._text is not None:
             cr.save()
-            cr.translate(page.offset_x, page.offset_y)
-            cr.scale(page.scale, page.scale)
-            cr.set_line_cap(cairo.LineCap.ROUND)
-            cr.set_line_join(cairo.LineJoin.ROUND)
+            self._apply_view(cr)
             if live is not None:
                 draw_item(cr, live, page.scale)
             if self._text is not None:
                 self._draw_text_editor(cr)
             cr.restore()
+        if self._cache_above is not None:
+            cr.set_source_surface(self._cache_above, 0, 0)
+            cr.paint()
+        if self._show_eraser_ring():
+            self._draw_eraser_ring(cr)
 
-    def _render_committed(self, cr, width, height):
-        page = self.page
-        cr.set_source_rgb(*BACKGROUND)
-        cr.paint()
-        draw_dot_grid(cr, width, height, page.offset_x, page.offset_y, page.scale)
-        x0, y0, x1, y1 = self.visible_world_rect()
-        cr.translate(page.offset_x, page.offset_y)
-        cr.scale(page.scale, page.scale)
+    def _apply_view(self, cr):
+        cr.translate(self.page.offset_x, self.page.offset_y)
+        cr.scale(self.page.scale, self.page.scale)
         cr.set_line_cap(cairo.LineCap.ROUND)
         cr.set_line_join(cairo.LineJoin.ROUND)
-        for item in page.items:
-            if item.intersects(x0, y0, x1, y1):  # viewport culling
-                draw_item(cr, item, page.scale)
+
+    def _render_layers(self, cr, layers):
+        x0, y0, x1, y1 = self.visible_world_rect()
+        self._apply_view(cr)
+        for layer in layers:
+            if not layer.visible:
+                continue
+            for item in layer.items:
+                if item.intersects(x0, y0, x1, y1):  # viewport culling
+                    draw_item(cr, item, self.page.scale)

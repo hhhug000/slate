@@ -14,7 +14,7 @@ def draw_thumbnail(cr, width, height, page):
     """Fit all of a page's items into the card."""
     cr.set_source_rgb(*BACKGROUND)
     cr.paint()
-    items = page.items
+    items = page.visible_items()
     if not items:
         return
     x0 = min(i.min_x for i in items)

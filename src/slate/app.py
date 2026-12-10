@@ -13,6 +13,7 @@ from slate.window import SlateWindow
 class SlateApp(Adw.Application):
     ACCELS = {
         "win.home": ["<Control>h", "<Alt>Home"],
+        "win.layers": ["<Control>l"],
         "win.new-page": ["<Control>t"],
         "win.close-page": ["<Control>w"],
         "win.undo": ["<Control>z"],
