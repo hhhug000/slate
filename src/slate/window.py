@@ -9,6 +9,7 @@ from slate.home import HomeView
 from slate.layers import LayersPanel
 from slate.library import Document, Library
 from slate.model import Page
+from slate.navigator import Navigator
 from slate.toolopts import ToolOptions
 from slate.penclick import PenClickBridge
 from slate.storage import deserialize_notebook, serialize_notebook
@@ -140,6 +141,8 @@ class SlateWindow(Adw.ApplicationWindow):
             "delete": self._delete_layer,
         })
         canvas_area.add_overlay(self.layers_panel)
+        self.navigator = Navigator(self.current_canvas)
+        canvas_area.add_overlay(self.navigator)
         self.home = HomeView(self.new_page, self.open_canvases, self._rename_canvas, self._delete_canvases)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
         self.stack.add_named(canvas_area, "editor")
@@ -169,6 +172,7 @@ class SlateWindow(Adw.ApplicationWindow):
             "reset-view": lambda *_: self._canvas_call("reset_view"),
             "zoom-in": lambda *_: self._canvas_call("zoom_center", 1.25),
             "zoom-out": lambda *_: self._canvas_call("zoom_center", 0.8),
+            "zoom-100": lambda *_: self._zoom_actual_size(),
             "about": lambda *_: self._show_about(),
             "thinner": lambda *_: self._change_width(1 / 1.25),
             "thicker": lambda *_: self._change_width(1.25),
@@ -248,6 +252,11 @@ class SlateWindow(Adw.ApplicationWindow):
             return
         self.options.hide_options()
 
+    def _zoom_actual_size(self):
+        canvas = self.current_canvas()
+        if canvas:
+            canvas.zoom_center(1.0 / canvas.page.scale)
+
     def _change_width(self, factor):
         self.floatbar.set_width(self.tools.base_width * factor)
 
@@ -278,6 +287,7 @@ class SlateWindow(Adw.ApplicationWindow):
             self.select_button.set_active(False)
         self._update_title()
         self._update_history_actions()
+        self.navigator.refresh()
 
     def show_home(self):
         self.options.hide_options()
@@ -337,7 +347,7 @@ class SlateWindow(Adw.ApplicationWindow):
             document = Document(page or Page(self._next_page_title()))
         page = document.page
         canvas = InfiniteCanvas(page, self.tools, lambda: self._on_canvas_changed(), on_press=self._on_any_press,
-                                on_blocked=self._on_blocked)
+                                on_blocked=self._on_blocked, on_view=self.navigator.refresh)
         canvas.document = document
         tab = self.tab_view.append(canvas)
         tab.set_title(page.title)
@@ -376,6 +386,7 @@ class SlateWindow(Adw.ApplicationWindow):
             canvas.update_cursor()
         self._update_title()
         self._update_history_actions()
+        self.navigator.refresh()
 
     def _on_setup_menu(self, _view, page):
         if page is not None:

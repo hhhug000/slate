@@ -63,6 +63,7 @@ CSS = """
                     background-color: @popover_bg_color; color: @popover_fg_color;
                     box-shadow: 0 2px 10px alpha(black, 0.18), 0 0 0 1px alpha(black, 0.08); }
 .floating-toolbar separator { margin: 6px 2px; }
+.minimap { border-radius: 11px; }
 .layers-panel { min-width: 220px; }
 .layer-row { border-radius: 9px; }
 .layer-row.selected-layer { background-color: alpha(@accent_bg_color, 0.35); }
