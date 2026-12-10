@@ -67,6 +67,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self.set_draw_func(self._draw)
 
         self._pointer = (0.0, 0.0)
+        self._last_input = (0.0, 0.0)  # last position fed to the active gesture
         self._owner = None  # STYLUS | DRAG | MIDDLE while a gesture is active
         self._mode = None  # None | "draw" | "erase" | "pan"
         self._live = None  # Stroke being drawn
@@ -217,7 +218,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
             return False
         self._owner = owner
         self._press_pos = (x, y)
-        self._pointer = (x, y)
+        self._pointer = self._last_input = (x, y)
         if self.tools.space_held or owner == MIDDLE:
             self._start_pan()
         elif erase or self.tools.tool == "eraser":
@@ -232,8 +233,10 @@ class InfiniteCanvas(Gtk.DrawingArea):
     def _input_move(self, owner, samples):
         if self._owner != owner or not samples:
             return
+        prev_x, prev_y = self._last_input
+        samples = stylus.plausible_samples(samples, prev_x, prev_y)
         x, y = samples[-1][0], samples[-1][1]
-        self._pointer = (x, y)
+        self._pointer = self._last_input = (x, y)
         if self._mode == "pan":
             px, py = self._press_pos
             ox, oy = self._pan_origin

@@ -6,6 +6,7 @@ from slate import __version__
 from slate.canvas import InfiniteCanvas
 from slate.constants import COLORS, SIZES
 from slate.model import Page
+from slate.penclick import PenClickBridge
 from slate.storage import deserialize_notebook, serialize_notebook
 from slate.tools import ToolState
 
@@ -24,6 +25,7 @@ class SlateWindow(Adw.ApplicationWindow):
 
         self._install_actions()
         self._build_ui()
+        self.pen_clicks = PenClickBridge(self, self.tab_view)
         self.add_page()
         self._dirty_changed(False)
 
@@ -73,11 +75,14 @@ class SlateWindow(Adw.ApplicationWindow):
             Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Clear Page", action_name="win.clear-page")
         )
 
-        self.size_dropdown = Gtk.DropDown.new_from_strings([label for _k, label, _w in SIZES])
-        self.size_dropdown.set_tooltip_text("Stroke Thickness")
-        self.size_dropdown.set_selected([k for k, _l, _w in SIZES].index(self.tools.size_key))
-        self.size_dropdown.connect("notify::selected", self._on_size_selected)
-        header.pack_end(self.size_dropdown)
+        sizes = Gtk.Box(css_classes=["linked"])
+        for key, label, _width in SIZES:
+            dot = Gtk.Box(css_classes=["size-dot", f"size-{key}"], valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+            btn = Gtk.ToggleButton(child=dot, tooltip_text=f"{label} Stroke", focus_on_click=False)
+            btn.set_action_name("win.size")
+            btn.set_action_target_value(GLib.Variant("s", key))
+            sizes.append(btn)
+        header.pack_end(sizes)
 
         colors = Gtk.Box(css_classes=["linked"])
         for key, (label, _rgb) in COLORS.items():
@@ -151,6 +156,7 @@ class SlateWindow(Adw.ApplicationWindow):
         for name, initial, handler in (
             ("tool", self.tools.tool, self._on_tool_state),
             ("color", self.tools.color_key, self._on_color_state),
+            ("size", self.tools.size_key, self._on_size_state),
         ):
             action = Gio.SimpleAction.new_stateful(name, GLib.VariantType.new("s"), GLib.Variant("s", initial))
             action.connect("change-state", handler)
@@ -171,10 +177,9 @@ class SlateWindow(Adw.ApplicationWindow):
         # Picking a color implies you want to draw.
         self.activate_action("win.tool", GLib.Variant("s", "pen"))
 
-    def _on_size_selected(self, dropdown, _pspec):
-        index = dropdown.get_selected()
-        if 0 <= index < len(SIZES):
-            self.tools.size_key = SIZES[index][0]
+    def _on_size_state(self, action, value):
+        action.set_state(value)
+        self.tools.size_key = value.get_string()
 
     # ----- pages --------------------------------------------------------------
 

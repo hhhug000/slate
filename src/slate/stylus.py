@@ -103,6 +103,11 @@ def samples_from_coords(coords, dx=0.0, dy=0.0):
         if axes is None or len(axes) <= _AX_YTILT:
             continue
         flags = int(coord.flags)
+        # Mice report history without position axes (all zeros); using
+        # them would draw lines to the top-left corner.
+        need = int(Gdk.AxisFlags.X) | int(Gdk.AxisFlags.Y)
+        if flags & need != need:
+            continue
         pressure = axes[_AX_PRESSURE] if flags & int(Gdk.AxisFlags.PRESSURE) else DEFAULT_PRESSURE
         xt = axes[_AX_XTILT] if flags & int(Gdk.AxisFlags.XTILT) else 0.0
         yt = axes[_AX_YTILT] if flags & int(Gdk.AxisFlags.YTILT) else 0.0
@@ -131,6 +136,10 @@ def event_history(event, widget_x, widget_y):
     """
     if event is None or event.get_event_type() != Gdk.EventType.MOTION_NOTIFY:
         return []
+    if event.get_device_tool() is None:
+        # Mice: history adds nothing visible and its coordinates have proven
+        # unreliable (stray lines to the corner). Use only the event itself.
+        return []
     try:
         coords = event.get_history()
         ok, ex, ey = event.get_position()
@@ -139,3 +148,24 @@ def event_history(event, widget_x, widget_y):
     if not coords or not ok:
         return []
     return samples_from_coords(coords, widget_x - ex, widget_y - ey)
+
+
+def plausible_samples(samples, prev_x, prev_y, margin=24.0):
+    """Drop samples that lie far outside the path from the previous point.
+
+    Coalesced samples always fall between the previous position and the
+    newest one. Anything well outside that box (plus a margin scaled to the
+    distance moved) is a bogus coordinate and would draw a stray line.
+    The newest sample is always kept.
+    """
+    if len(samples) < 2:
+        return samples
+    cx, cy = samples[-1][0], samples[-1][1]
+    pad = margin + 0.5 * math.hypot(cx - prev_x, cy - prev_y)
+    x0, x1 = min(prev_x, cx) - pad, max(prev_x, cx) + pad
+    y0, y1 = min(prev_y, cy) - pad, max(prev_y, cy) + pad
+    kept = [s for s in samples[:-1] if x0 <= s[0] <= x1 and y0 <= s[1] <= y1]
+    if len(kept) != len(samples) - 1:
+        debug(f"dropped {len(samples) - 1 - len(kept)} implausible sample(s)")
+    kept.append(samples[-1])
+    return kept

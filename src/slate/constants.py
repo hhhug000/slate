@@ -39,4 +39,8 @@ CSS = """
 .swatch-blue { background-color: #1c61d9; }
 .swatch-red { background-color: #d62929; }
 .swatch-green { background-color: #21944a; }
+.size-dot { border-radius: 999px; background-color: currentColor; }
+.size-fine { min-width: 4px; min-height: 4px; }
+.size-medium { min-width: 8px; min-height: 8px; }
+.size-thick { min-width: 13px; min-height: 13px; }
 """

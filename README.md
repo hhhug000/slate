@@ -31,6 +31,7 @@ Each press prints which path handled it and what the event carried.
 - **`stylus down` lines with pressure.** The pen works through the stylus gesture.
 - **Only `drag begin` lines, with `tool=pen` and a pressure value.** The pen works through the fallback path and still has pressure.
 - **Only `stylus hover` lines, then `pressure-tip down`.** The compositor never sends a tip press, so Slate starts and ends strokes from pen pressure alone. This happens with the official XP-Pen driver when the tip is mapped to a mouse click.
+- **Buttons and tabs don't react to pen taps.** Slate works around this itself. When pen pressure rises over a widget and no real click arrives, it activates the widget. Popovers opened this way close with Escape or another tap on their button.
 - **`tool=None` and no pressure.** The tablet driver is sending plain mouse events. With the official XP-Pen driver, switch the work area out of mouse mode in its settings.
 
 Slate needs GTK 4.12 or newer and libadwaita 1.5 or newer.
@@ -50,7 +51,7 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | --- | --- |
 | Draw | Stylus tip, or left mouse drag |
 | Erase whole strokes | Stylus eraser tip, or the Eraser tool |
-| Pan | Middle-mouse drag, Space + drag, or two-finger touchpad scroll |
+| Pan | Middle- or right-button drag (incl. pen side buttons), Space + drag, or two-finger touchpad scroll |
 | Zoom at cursor | Mouse wheel, Ctrl + touchpad scroll, or pinch |
 | Zoom in / out / reset | Ctrl + `+`, Ctrl + `-`, Ctrl + 0 |
 | New / close page | Ctrl+T / Ctrl+W |

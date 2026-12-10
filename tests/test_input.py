@@ -31,6 +31,23 @@ class InputTests(unittest.TestCase):
         (_x, _y, p, _t), = stylus.samples_from_coords([coord])
         self.assertEqual(p, DEFAULT_PRESSURE)
 
+    def test_history_without_position_is_skipped(self):
+        # Mouse motion history carries no X/Y axes; it must not become (0, 0).
+        axes = [0.0] * len(Gdk.TimeCoord().axes)
+        coord = SimpleNamespace(axes=axes, flags=Gdk.AxisFlags(0))
+        self.assertEqual(stylus.samples_from_coords([coord], dx=5, dy=5), [])
+
+
+    def test_plausible_samples_drops_stray_points(self):
+        samples = [(105, 100, 1, 0), (0, 0, 1, 0), (110, 101, 1, 0), (120, 102, 1, 0)]
+        kept = stylus.plausible_samples(samples, 100, 100)
+        self.assertEqual([s[:2] for s in kept], [(105, 100), (110, 101), (120, 102)])
+
+    def test_plausible_samples_keeps_fast_strokes(self):
+        # A fast 300 px stroke with coalesced samples along the way.
+        samples = [(100 + i * 30, 100 + (i % 2) * 20, 1, 0) for i in range(1, 11)]
+        self.assertEqual(stylus.plausible_samples(samples, 100, 100), samples)
+
 
 if __name__ == "__main__":
     unittest.main()
