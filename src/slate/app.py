@@ -12,12 +12,12 @@ from slate.window import SlateWindow
 
 class SlateApp(Adw.Application):
     ACCELS = {
+        "win.home": ["<Control>h", "<Alt>Home"],
         "win.new-page": ["<Control>t"],
         "win.close-page": ["<Control>w"],
         "win.undo": ["<Control>z"],
         "win.redo": ["<Control><Shift>z", "<Control>y"],
         "win.save": ["<Control>s"],
-        "win.save-as": ["<Control><Shift>s"],
         "win.open": ["<Control>o"],
         "win.rename-page": ["F2"],
         "win.reset-view": ["<Control>0"],
@@ -55,10 +55,11 @@ class SlateApp(Adw.Application):
         window.present()
 
     def do_open(self, files, _n_files, _hint):
+        # One window only, so two windows never auto-save the same canvas.
+        window = self.get_active_window() or SlateWindow(self)
         for gfile in files:
-            window = SlateWindow(self)
             window.load(gfile)
-            window.present()
+        window.present()
 
 
 def main(argv=None):

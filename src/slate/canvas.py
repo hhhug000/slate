@@ -517,6 +517,13 @@ class InfiniteCanvas(Gtk.DrawingArea):
             self.on_changed()
         self.queue_draw()
 
+    def items_for_save(self):
+        """Page items, including existing text that is lifted out while edited."""
+        items = list(self.page.items)
+        if self._text is not None and self._text.original is not None:
+            items.insert(self._text.index, self._text.original)
+        return items
+
     def apply_tool_options(self):
         """Apply color / text size changes to the text being edited."""
         if self._text is not None:

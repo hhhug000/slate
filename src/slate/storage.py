@@ -104,11 +104,11 @@ def item_from_dict(data):
     raise ValueError(f"unknown item type {kind!r}")
 
 
-def page_to_dict(page):
+def page_to_dict(page, items=None):
     return {
         "title": page.title,
         "view": {"x": _r(page.offset_x), "y": _r(page.offset_y), "scale": _r(page.scale, 5)},
-        "items": [item_to_dict(item) for item in page.items],
+        "items": [item_to_dict(item) for item in (page.items if items is None else items)],
     }
 
 

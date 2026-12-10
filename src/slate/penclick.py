@@ -38,16 +38,15 @@ class PenClickBridge:
         self._armed = True
         self._pending = None  # GLib source id of a scheduled activation
         self._slider = None  # (root, Gtk.Range) being dragged by pressure
-        self._attached = set()
         self.attach(window)
         window.connect("map", lambda *_: self.scan())
 
     # ----- wiring ---------------------------------------------------------
 
     def attach(self, root):
-        if id(root) in self._attached:
+        if getattr(root, "_pen_clicks_attached", False):
             return
-        self._attached.add(id(root))
+        root._pen_clicks_attached = True
         gesture = Gtk.GestureStylus()
         # Bubble phase (the default), never capture: GestureStylus marks
         # every pen event as handled, so a capture-phase gesture here would
@@ -123,7 +122,7 @@ class PenClickBridge:
             if isinstance(widget, Gtk.Editable):
                 widget.grab_focus()
                 return True
-            if isinstance(widget, Gtk.Range):
+            if isinstance(widget, Gtk.Scale):
                 self._slider = (root, widget)
                 self._set_slider(root, widget, x)
                 return True

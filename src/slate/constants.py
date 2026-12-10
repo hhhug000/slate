@@ -63,6 +63,15 @@ CSS = """
                     background-color: @popover_bg_color; color: @popover_fg_color;
                     box-shadow: 0 2px 10px alpha(black, 0.18), 0 0 0 1px alpha(black, 0.08); }
 .floating-toolbar separator { margin: 6px 2px; }
+.canvas-card { padding: 8px; }
+.canvas-card.ticked { box-shadow: 0 0 0 3px @accent_bg_color; }
+.thumbnail { border-radius: 8px; }
+.card-menu { margin: 14px; }
+.card-menu > button { min-width: 28px; min-height: 28px; padding: 0; border-radius: 999px;
+                      background-color: alpha(black, 0.55); color: white; }
+.card-menu > button:hover { background-color: alpha(black, 0.75); }
+.card-check { margin: 6px; padding: 3px; border-radius: 999px;
+              background-color: @accent_bg_color; color: @accent_fg_color; }
 /* keep toasts above the floating toolbar */
 toast { margin-bottom: 128px; }
 """

@@ -8,8 +8,8 @@ It is made for notes, drawing, and teaching with a drawing tablet.
 From the source tree, no install needed:
 
 ```sh
-./run.py                     # empty notebook
-./run.py lesson.slate        # open a notebook
+./run.py                     # opens Home
+./run.py lesson.slate        # import a notebook and open it
 ./run.py --debug-input       # log pen/mouse events to the terminal
 ```
 
@@ -45,6 +45,17 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | Fedora | `sudo dnf install python3-gobject python3-cairo gtk4 libadwaita` |
 | Arch Linux | `sudo pacman -S python-gobject python-cairo gtk4 libadwaita` |
 
+## Home and saving
+
+Home shows every canvas as a thumbnail. Click one to open it in a tab.
+Each thumbnail has a menu button to open, rename or delete that canvas.
+Press **Select** to tick several, then act on them together.
+
+Canvases save automatically to `~/.local/share/slate/library`, one `.slate` file each.
+Closing a tab keeps the canvas. Deleting one from Home moves it to the trash.
+**Export Open Tabs** writes the open tabs to a single `.slate` file.
+**Import** adds a file's pages to the library as new canvases.
+
 ## Controls
 
 | Action | Input |
@@ -67,14 +78,17 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | Pen / stroke eraser / pixel eraser | Ctrl+1 / Ctrl+2 / Ctrl+3 |
 | Line / shape / text | Ctrl+4 / Ctrl+5 / Ctrl+6 |
 | Thinner / thicker stroke | Ctrl+[ / Ctrl+], or the slider in the floating toolbar |
-| Open / save / save as | Ctrl+O / Ctrl+S / Ctrl+Shift+S |
+| Home | Ctrl+H |
+| Import / export open tabs | Ctrl+O / Ctrl+S |
 
 ## Code layout
 
 | Module | Contents |
 | --- | --- |
 | `slate/app.py` | `SlateApp`, keyboard shortcuts, `main()` |
-| `slate/window.py` | `SlateWindow`: tabs, header bar, dialogs, save and open |
+| `slate/window.py` | `SlateWindow`: tabs, header bar, dialogs, autosave, import and export |
+| `slate/home.py` | Home grid of canvases |
+| `slate/library.py` | On-disk canvas library |
 | `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |
 | `slate/floatbar.py` | Floating toolbar: tools, color dot, thickness slider |
 | `slate/toolopts.py` | Per-tool options bar |
