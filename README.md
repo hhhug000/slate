@@ -50,7 +50,11 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | Action | Input |
 | --- | --- |
 | Draw | Stylus tip, or left mouse drag |
-| Erase whole strokes | Stroke Eraser tool |
+| Straight line or arrow | Line tool, drag. Hold Shift to snap the angle |
+| Rectangle, ellipse, triangle | Shape tool, drag. Hold Shift for a square or circle |
+| Type text | Text tool, click and type. Enter adds a line; Esc, Ctrl+Enter or clicking elsewhere finishes. Click existing text to edit it |
+| Tool options | Click a tool's button; click or tap elsewhere to close |
+| Erase whole items | Stroke Eraser tool |
 | Erase only where you rub | Pixel Eraser tool |
 | Erase with the pen's eraser end | Uses whichever eraser you picked last |
 | Pan | Middle- or right-button drag (incl. pen side buttons), Space + drag, or two-finger touchpad scroll |
@@ -60,6 +64,7 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | Rename page | F2, or right-click the tab |
 | Undo / redo | Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) |
 | Pen / stroke eraser / pixel eraser | Ctrl+1 / Ctrl+2 / Ctrl+3 |
+| Line / shape / text | Ctrl+4 / Ctrl+5 / Ctrl+6 |
 | Thinner / thicker stroke | Ctrl+[ / Ctrl+], or the slider in the floating toolbar |
 | Open / save / save as | Ctrl+O / Ctrl+S / Ctrl+Shift+S |
 
@@ -71,6 +76,7 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | `slate/window.py` | `SlateWindow`: tabs, header bar, dialogs, save and open |
 | `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |
 | `slate/floatbar.py` | Floating toolbar: tools, colors, thickness slider |
+| `slate/toolopts.py` | Per-tool options bar |
 | `slate/penclick.py` | Pen taps on buttons, tabs, menus and sliders when the driver sends no clicks |
 | `slate/stylus.py` | Pressure, tilt, backlog and event-history helpers |
 | `slate/render.py` | Cairo stroke and dot-grid drawing |
@@ -79,5 +85,6 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 
 ## File format
 
-A `.slate` file is JSON. It stores every page's title, view position, zoom, and strokes.
-Each stroke has an RGBA color and a list of `[x, y, width]` points in world units.
+A `.slate` file is JSON (version 2). It stores every page's title, view position, zoom, and items.
+An item has a `type` (`stroke`, `line`, `shape` or `text`), an RGBA color, and its geometry in world units.
+Version 1 files still open.

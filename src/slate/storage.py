@@ -1,39 +1,114 @@
-"""Reading and writing .slate notebooks (JSON). No GTK imports."""
+"""Reading and writing .slate notebooks (JSON). No GTK imports.
+
+Version 2 stores every canvas item under "items" with a "type" field.
+Version 1 files ("strokes", no type) are still read.
+"""
 
 import json
 
 from slate.constants import FILE_FORMAT, FILE_VERSION, MAX_SCALE, MIN_SCALE
-from slate.model import Page, Stroke
+from slate.model import FILL_MODES, SHAPE_KINDS, Line, Page, Shape, Stroke, TextItem
 
 
 def _r(value, digits=2):
     return round(float(value), digits)
 
 
-def stroke_to_dict(stroke):
-    return {
-        "color": [_r(c, 4) for c in stroke.color],
-        "points": [[_r(x), _r(y), _r(w, 3)] for x, y, w in stroke.points],
-    }
+def _color_to_list(color):
+    return [_r(c, 4) for c in color]
 
 
-def stroke_from_dict(data):
+def _color_from(data):
     color = list(data["color"])
     if len(color) == 3:
         color.append(1.0)
     if len(color) != 4:
-        raise ValueError("stroke color must have 3 or 4 components")
-    points = [(float(p[0]), float(p[1]), max(0.01, float(p[2]))) for p in data["points"]]
-    if not points:
-        raise ValueError("stroke has no points")
-    return Stroke([min(1.0, max(0.0, float(c))) for c in color], points)
+        raise ValueError("color must have 3 or 4 components")
+    return tuple(min(1.0, max(0.0, float(c))) for c in color)
+
+
+def item_to_dict(item):
+    if isinstance(item, Stroke):
+        return {
+            "type": "stroke",
+            "color": _color_to_list(item.color),
+            "points": [[_r(x), _r(y), _r(w, 3)] for x, y, w in item.points],
+        }
+    if isinstance(item, Line):
+        return {
+            "type": "line",
+            "color": _color_to_list(item.color),
+            "from": [_r(item.x0), _r(item.y0)],
+            "to": [_r(item.x1), _r(item.y1)],
+            "width": _r(item.width, 3),
+            "arrow_start": item.arrow_start,
+            "arrow_end": item.arrow_end,
+            "dashed": item.dashed,
+            "head": _r(item.head, 3),
+        }
+    if isinstance(item, Shape):
+        return {
+            "type": "shape",
+            "shape": item.kind,
+            "color": _color_to_list(item.color),
+            "from": [_r(item.x0), _r(item.y0)],
+            "to": [_r(item.x1), _r(item.y1)],
+            "width": _r(item.width, 3),
+            "fill": item.fill,
+        }
+    if isinstance(item, TextItem):
+        return {
+            "type": "text",
+            "color": _color_to_list(item.color),
+            "at": [_r(item.x), _r(item.y)],
+            "text": item.text,
+            "size": _r(item.size, 3),
+            "extent": [_r(item.width), _r(item.height)],
+        }
+    raise TypeError(f"cannot serialize {type(item).__name__}")
+
+
+def _positive(value):
+    value = float(value)
+    if not value > 0:
+        raise ValueError("size must be positive")
+    return value
+
+
+def item_from_dict(data):
+    kind = data.get("type", "stroke")
+    color = _color_from(data)
+    if kind == "stroke":
+        points = [(float(p[0]), float(p[1]), max(0.01, float(p[2]))) for p in data["points"]]
+        if not points:
+            raise ValueError("stroke has no points")
+        return Stroke(color, points)
+    if kind == "line":
+        (x0, y0), (x1, y1) = data["from"], data["to"]
+        return Line(color, float(x0), float(y0), float(x1), float(y1), _positive(data["width"]),
+                    arrow_start=bool(data.get("arrow_start")), arrow_end=bool(data.get("arrow_end")),
+                    dashed=bool(data.get("dashed")), head=max(0.0, float(data.get("head", 0.0))))
+    if kind == "shape":
+        if data["shape"] not in SHAPE_KINDS or data.get("fill", "none") not in FILL_MODES:
+            raise ValueError("unknown shape or fill")
+        (x0, y0), (x1, y1) = data["from"], data["to"]
+        return Shape(data["shape"], color, float(x0), float(y0), float(x1), float(y1),
+                     _positive(data["width"]), data.get("fill", "none"))
+    if kind == "text":
+        x, y = data["at"]
+        w, h = data.get("extent", (0.0, 0.0))
+        text = str(data["text"])
+        if not text:
+            raise ValueError("empty text")
+        return TextItem(color, float(x), float(y), text, _positive(data["size"]), float(w), float(h))
+    raise ValueError(f"unknown item type {kind!r}")
 
 
 def page_to_dict(page):
     return {
         "title": page.title,
         "view": {"x": _r(page.offset_x), "y": _r(page.offset_y), "scale": _r(page.scale, 5)},
-        "strokes": [stroke_to_dict(s) for s in page.strokes],
+        "items": [item_to_dict(item) for item in page.items],
     }
 
 
@@ -42,14 +117,14 @@ def page_from_dict(data, fallback_title):
     scale = float(view.get("scale", 1.0))
     if not MIN_SCALE <= scale <= MAX_SCALE:
         scale = 1.0
-    strokes = []
-    for raw in data.get("strokes", []):
+    items = []
+    for raw in data.get("items", data.get("strokes", [])):
         try:
-            strokes.append(stroke_from_dict(raw))
-        except (KeyError, TypeError, ValueError, IndexError):
-            continue  # skip a corrupt stroke rather than losing the notebook
+            items.append(item_from_dict(raw))
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+            continue  # skip a corrupt item rather than losing the notebook
     title = str(data.get("title") or fallback_title)
-    return Page(title, strokes, (float(view.get("x", 0.0)), float(view.get("y", 0.0)), scale))
+    return Page(title, items, (float(view.get("x", 0.0)), float(view.get("y", 0.0)), scale))
 
 
 def serialize_notebook(pages, selected_index=0):

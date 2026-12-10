@@ -31,9 +31,10 @@ def _descendants(widget):
 
 
 class PenClickBridge:
-    def __init__(self, window, tab_view=None):
+    def __init__(self, window, tab_view=None, on_tap=None):
         self.window = window
         self.tab_view = tab_view
+        self.on_tap = on_tap  # called with the tapped widget before activation
         self._armed = True
         self._pending = None  # GLib source id of a scheduled activation
         self._slider = None  # (root, Gtk.Range) being dragged by pressure
@@ -104,6 +105,8 @@ class PenClickBridge:
         """Activate the widget under (x, y) in `root` coordinates."""
         target = root.pick(x, y, Gtk.PickFlags.DEFAULT)
         stylus.debug(f"pen tap ({x:.0f},{y:.0f}) on {type(target).__name__ if target else None}")
+        if self.on_tap is not None:
+            self.on_tap(target)
         chain = []
         widget = target
         while widget is not None:

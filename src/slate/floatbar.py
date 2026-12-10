@@ -4,11 +4,14 @@ import math
 
 from gi.repository import GLib, Gtk
 
-from slate.constants import COLORS, MAX_WIDTH, MIN_WIDTH
+from slate.constants import BACKGROUND, COLORS, MAX_WIDTH, MIN_WIDTH
 
 TOOLS = (
     ("pen", "document-edit-symbolic", "Pen (Ctrl+1)"),
-    ("eraser", "slate-eraser-stroke-symbolic", "Stroke Eraser: removes whole strokes (Ctrl+2)"),
+    ("line", "slate-line-symbolic", "Line (Ctrl+4, Shift snaps the angle)"),
+    ("shape", "slate-shape-symbolic", "Shape (Ctrl+5)"),
+    ("text", "slate-text-symbolic", "Text (Ctrl+6)"),
+    ("eraser", "slate-eraser-stroke-symbolic", "Stroke Eraser: removes whole items (Ctrl+2)"),
     ("pixel-eraser", "slate-eraser-pixel-symbolic", "Pixel Eraser: erases only where it touches (Ctrl+3)"),
 )
 PREVIEW_SIZE = 28
@@ -19,22 +22,27 @@ class FloatingToolbar(Gtk.Box):
 
     Tool and color buttons are bound to the window's stateful "win.tool" and
     "win.color" actions; the slider writes ToolState.base_width directly.
+    `on_tool_clicked(tool)` runs whenever a tool button is clicked, even if
+    that tool is already active (it opens the tool's options bar).
     """
 
-    def __init__(self, tools):
+    def __init__(self, tools, on_tool_clicked=None):
         super().__init__(
             orientation=Gtk.Orientation.HORIZONTAL,
             spacing=6,
             halign=Gtk.Align.CENTER,
-            valign=Gtk.Align.END,
-            margin_bottom=16,
             css_classes=["floating-toolbar"],
         )
         self.tools = tools
+        self.tool_buttons = []
 
         group = Gtk.Box(spacing=2)
         for key, icon, tip in TOOLS:
-            group.append(self._toggle("win.tool", key, tip, icon_name=icon))
+            btn = self._toggle("win.tool", key, tip, icon_name=icon)
+            if on_tool_clicked is not None:
+                btn.connect("clicked", lambda _b, tool=key: on_tool_clicked(tool))
+            self.tool_buttons.append(btn)
+            group.append(btn)
         self.append(group)
         self.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
 
@@ -66,6 +74,10 @@ class FloatingToolbar(Gtk.Box):
         btn.set_action_target_value(GLib.Variant("s", target))
         return btn
 
+    def is_tool_button(self, widget):
+        """True if `widget` is (inside) one of the tool buttons."""
+        return any(widget is btn or widget.is_ancestor(btn) for btn in self.tool_buttons)
+
     def set_width(self, width):
         """Programmatic change (keyboard shortcuts); clamps to the range."""
         self.scale.set_value(width_to_slider(width))
@@ -86,6 +98,10 @@ class FloatingToolbar(Gtk.Box):
 
     def _draw_preview(self, _area, cr, width, height):
         diameter = min(self.tools.base_width, min(width, height) - 2)
+        # Paper-colored backing so dark inks stay visible on a dark toolbar.
+        cr.set_source_rgb(*BACKGROUND)
+        cr.arc(width / 2.0, height / 2.0, min(width, height) / 2.0, 0, 2 * math.pi)
+        cr.fill()
         cr.set_source_rgb(*self.tools.rgb)
         cr.arc(width / 2.0, height / 2.0, max(diameter, 1.0) / 2.0, 0, 2 * math.pi)
         cr.fill()

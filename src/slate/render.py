@@ -1,8 +1,14 @@
-"""Cairo rendering of strokes and the infinite dot grid."""
+"""Cairo rendering of canvas items and the infinite dot grid."""
 
 import math
 
+from gi.repository import Pango, PangoCairo
+
 from slate.constants import GRID_DOT, GRID_MIN_PX, GRID_WORLD_SPACING, WIDTH_TOLERANCE
+from slate.model import Line, Shape, Stroke, TextItem
+
+TEXT_FONT = "Sans"
+TINT_ALPHA = 0.22  # fill opacity for "tint" shapes
 
 
 def draw_stroke(cr, stroke, scale=1.0):
@@ -107,3 +113,115 @@ def draw_dot_grid(cr, width, height, offset_x, offset_y, scale):
             x += spacing
         y += spacing
     cr.fill()
+
+
+def draw_item(cr, item, scale=1.0):
+    """Render any canvas item. Expects round caps/joins on `cr`."""
+    if isinstance(item, Stroke):
+        draw_stroke(cr, item, scale)
+    elif isinstance(item, Line):
+        draw_line(cr, item)
+    elif isinstance(item, Shape):
+        draw_shape(cr, item)
+    elif isinstance(item, TextItem):
+        draw_text(cr, item)
+
+
+def _arrowhead(cr, tip_x, tip_y, from_x, from_y, length):
+    angle = math.atan2(tip_y - from_y, tip_x - from_x)
+    spread = 0.42  # radians either side of the shaft
+    cr.move_to(tip_x, tip_y)
+    cr.line_to(tip_x - length * math.cos(angle - spread), tip_y - length * math.sin(angle - spread))
+    cr.line_to(tip_x - length * math.cos(angle + spread), tip_y - length * math.sin(angle + spread))
+    cr.close_path()
+    cr.fill()
+
+
+def draw_line(cr, line):
+    r, g, b, a = line.color
+    cr.set_source_rgba(r, g, b, a)
+    x0, y0, x1, y1 = line.x0, line.y0, line.x1, line.y1
+    length = math.hypot(x1 - x0, y1 - y0)
+    # Stop the shaft short of arrow tips so its round cap stays hidden.
+    if length > 0:
+        ux, uy = (x1 - x0) / length, (y1 - y0) / length
+        inset = line.head * 0.7
+        if line.arrow_end and length > inset:
+            x1, y1 = x1 - ux * inset, y1 - uy * inset
+        if line.arrow_start and length > inset:
+            x0, y0 = x0 + ux * inset, y0 + uy * inset
+    cr.set_line_width(line.width)
+    if line.dashed:
+        cr.set_dash([line.width * 2.5 + 4.0, line.width * 2.0 + 4.0])
+    cr.move_to(x0, y0)
+    cr.line_to(x1, y1)
+    cr.stroke()
+    cr.set_dash([])
+    if line.arrow_end:
+        _arrowhead(cr, line.x1, line.y1, line.x0, line.y0, line.head)
+    if line.arrow_start:
+        _arrowhead(cr, line.x0, line.y0, line.x1, line.y1, line.head)
+
+
+def shape_path(cr, shape):
+    pts = shape.outline()
+    cr.move_to(*pts[0])
+    for x, y in pts[1:]:
+        cr.line_to(x, y)
+    cr.close_path()
+
+
+def draw_shape(cr, shape):
+    r, g, b, a = shape.color
+    if shape.fill != "none":
+        shape_path(cr, shape)
+        cr.set_source_rgba(r, g, b, a * (TINT_ALPHA if shape.fill == "tint" else 1.0))
+        cr.fill()
+    shape_path(cr, shape)
+    cr.set_source_rgba(r, g, b, a)
+    cr.set_line_width(shape.width)
+    cr.stroke()
+
+
+def _font(size):
+    desc = Pango.FontDescription.from_string(TEXT_FONT)
+    desc.set_absolute_size(size * Pango.SCALE)
+    return desc
+
+
+def _logical_size(layout):
+    _ink, logical = layout.get_extents()
+    return logical.width / Pango.SCALE, logical.height / Pango.SCALE
+
+
+def measure_text(text, size):
+    """(width, height) of `text` at font `size`, in the same (world) units."""
+    context = PangoCairo.FontMap.get_default().create_context()
+    layout = Pango.Layout.new(context)
+    layout.set_font_description(_font(size))
+    layout.set_text(text or " ", -1)
+    return _logical_size(layout)
+
+
+def text_layout(cr, item):
+    """Cached Pango layout for a TextItem, updated for this cairo context."""
+    layout = item._layout
+    if layout is None:
+        layout = PangoCairo.create_layout(cr)
+        layout.set_font_description(_font(item.size))
+        layout.set_text(item.text or " ", -1)
+        item._layout = layout
+        width, height = _logical_size(layout)
+        if (width, height) != (item.width, item.height):
+            item.set_extents(width, height)  # fonts differ between machines
+    else:
+        PangoCairo.update_layout(cr, layout)
+    return layout
+
+
+def draw_text(cr, item):
+    r, g, b, a = item.color
+    layout = text_layout(cr, item)
+    cr.set_source_rgba(r, g, b, a)
+    cr.move_to(item.x, item.y)
+    PangoCairo.show_layout(cr, layout)

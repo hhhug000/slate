@@ -5,6 +5,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 from slate import __version__
 from slate.canvas import InfiniteCanvas
 from slate.floatbar import FloatingToolbar
+from slate.toolopts import ToolOptions
 from slate.model import Page
 from slate.penclick import PenClickBridge
 from slate.storage import deserialize_notebook, serialize_notebook
@@ -25,7 +26,7 @@ class SlateWindow(Adw.ApplicationWindow):
 
         self._install_actions()
         self._build_ui()
-        self.pen_clicks = PenClickBridge(self, self.tab_view)
+        self.pen_clicks = PenClickBridge(self, self.tab_view, on_tap=self._on_any_press)
         self.add_page()
         self._dirty_changed(False)
 
@@ -36,6 +37,14 @@ class SlateWindow(Adw.ApplicationWindow):
         self.add_controller(keys)
         self.connect("notify::is-active", self._on_active_changed)
         self.connect("close-request", self._on_close_request)
+
+        # Any mouse/touch press anywhere: hide the tool options unless the
+        # press is on them (pen taps arrive via the PenClickBridge hook and
+        # canvas presses via the canvas's on_press callback).
+        clicks = Gtk.GestureClick(button=0)
+        clicks.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        clicks.connect("pressed", lambda _g, _n, x, y: self._on_any_press(self.pick(x, y, Gtk.PickFlags.DEFAULT)))
+        self.add_controller(clicks)
 
     # ----- UI construction --------------------------------------------------
 
@@ -93,9 +102,14 @@ class SlateWindow(Adw.ApplicationWindow):
             Gtk.Button(icon_name="list-add-symbolic", tooltip_text="New Page", action_name="win.new-page", css_classes=["flat"])
         )
 
-        self.floatbar = FloatingToolbar(self.tools)
+        self.floatbar = FloatingToolbar(self.tools, on_tool_clicked=self._on_tool_button_clicked)
+        self.options = ToolOptions(self.tools)
+        bars = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.CENTER,
+                       valign=Gtk.Align.END, margin_bottom=16)
+        bars.append(self.options)
+        bars.append(self.floatbar)
         canvas_area = Gtk.Overlay(child=self.tab_view)
-        canvas_area.add_overlay(self.floatbar)
+        canvas_area.add_overlay(bars)
         self.toasts = Adw.ToastOverlay(child=canvas_area)
 
         toolbar_view = Adw.ToolbarView()
@@ -132,9 +146,19 @@ class SlateWindow(Adw.ApplicationWindow):
         for name, initial, handler in (
             ("tool", self.tools.tool, self._on_tool_state),
             ("color", self.tools.color_key, self._on_color_state),
+            ("arrow", self.tools.arrow, self._option_setter("arrow")),
+            ("shape", self.tools.shape_kind, self._option_setter("shape_kind")),
+            ("fill", self.tools.fill, self._option_setter("fill")),
+            ("text-size", self.tools.text_size, self._option_setter("text_size")),
         ):
             action = Gio.SimpleAction.new_stateful(name, GLib.VariantType.new("s"), GLib.Variant("s", initial))
             action.connect("change-state", handler)
+            self.add_action(action)
+
+        # Boolean options: activating the action toggles it.
+        for name, attr in (("pressure", "pressure"), ("dashed", "dashed")):
+            action = Gio.SimpleAction.new_stateful(name, None, GLib.Variant("b", getattr(self.tools, attr)))
+            action.connect("change-state", self._option_setter(attr))
             self.add_action(action)
 
     # ----- tool state ---------------------------------------------------------
@@ -146,15 +170,44 @@ class SlateWindow(Adw.ApplicationWindow):
             self.tools.eraser_kind = self.tools.tool
         canvas = self.current_canvas()
         if canvas:
+            if self.tools.tool != "text":
+                canvas.commit_text()
             canvas.update_cursor()
             canvas.queue_draw()  # show/hide the eraser outline
+        if self.options.shown and self.options.current != self.tools.tool:
+            self.options.hide_options()
 
     def _on_color_state(self, action, value):
         action.set_state(value)
         self.tools.color_key = value.get_string()
         self.floatbar.refresh()
-        # Picking a color implies you want to draw.
-        self.activate_action("win.tool", GLib.Variant("s", "pen"))
+        self._canvas_call("apply_tool_options")
+        # Picking a color while erasing implies you want to draw again.
+        if self.tools.is_eraser:
+            self.activate_action("win.tool", GLib.Variant("s", "pen"))
+
+    def _option_setter(self, attr):
+        """change-state handler that stores an option on ToolState."""
+        def handler(action, value):
+            action.set_state(value)
+            setattr(self.tools, attr, value.unpack())
+            self._canvas_call("apply_tool_options")
+        return handler
+
+    def _on_tool_button_clicked(self, tool):
+        if self.options.shown and self.options.current == tool:
+            self.options.hide_options()
+        else:
+            self.options.show_for(tool)
+
+    def _on_any_press(self, target=None):
+        """A press/tap somewhere: hide the tool options unless it was on them."""
+        if not self.options.shown:
+            return
+        if target is not None and (target.is_ancestor(self.options) or target is self.options
+                                   or self.floatbar.is_tool_button(target)):
+            return
+        self.options.hide_options()
 
     def _change_width(self, factor):
         self.floatbar.set_width(self.tools.base_width * factor)
@@ -179,7 +232,7 @@ class SlateWindow(Adw.ApplicationWindow):
 
     def add_page(self, page=None, select=True):
         page = page or Page(self._next_page_title())
-        canvas = InfiniteCanvas(page, self.tools, self._on_canvas_changed)
+        canvas = InfiniteCanvas(page, self.tools, self._on_canvas_changed, on_press=self._on_any_press)
         tab = self.tab_view.append(canvas)
         tab.set_title(page.title)
         if select:
@@ -193,6 +246,10 @@ class SlateWindow(Adw.ApplicationWindow):
 
     def _on_page_selected(self, *_):
         canvas = self.current_canvas()
+        for i in range(self.tab_view.get_n_pages()):
+            other = self.tab_view.get_nth_page(i).get_child()
+            if other is not canvas:
+                other.commit_text()  # text typed on a page you left is kept
         if canvas:
             canvas.update_cursor()
         self._update_history_actions()
@@ -207,9 +264,9 @@ class SlateWindow(Adw.ApplicationWindow):
 
     def _on_close_page(self, view, tab):
         canvas = tab.get_child()
-        if self._bypass_close_confirm or not canvas.page.strokes:
+        if self._bypass_close_confirm or not canvas.page.items:
             view.close_page_finish(tab, True)
-            self._after_tab_closed(had_content=bool(canvas.page.strokes))
+            self._after_tab_closed(had_content=bool(canvas.page.items))
             return True
 
         dialog = Adw.AlertDialog(
@@ -302,7 +359,7 @@ class SlateWindow(Adw.ApplicationWindow):
         page = canvas.page if canvas else None
         self.lookup_action("undo").set_enabled(bool(page and page.can_undo()))
         self.lookup_action("redo").set_enabled(bool(page and page.can_redo()))
-        self.lookup_action("clear-page").set_enabled(bool(page and page.strokes))
+        self.lookup_action("clear-page").set_enabled(bool(page and page.items))
 
     def _dirty_changed(self, dirty):
         self.dirty = dirty
@@ -313,7 +370,9 @@ class SlateWindow(Adw.ApplicationWindow):
     # ----- keyboard: Space-to-pan ---------------------------------------------
 
     def _typing(self):
-        return self.get_visible_dialog() is not None or isinstance(self.get_focus(), Gtk.Editable)
+        canvas = self.current_canvas()
+        return (self.get_visible_dialog() is not None or isinstance(self.get_focus(), Gtk.Editable)
+                or (canvas is not None and canvas.is_editing_text()))
 
     def _set_space(self, held):
         if self.tools.space_held != held:
@@ -323,6 +382,8 @@ class SlateWindow(Adw.ApplicationWindow):
                 canvas.update_cursor()
 
     def _on_key_pressed(self, _ctrl, keyval, _keycode, state):
+        if keyval in (Gdk.KEY_Shift_L, Gdk.KEY_Shift_R):
+            self.tools.shift_held = True
         if keyval == Gdk.KEY_space and not self._typing():
             if not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
                 self._set_space(True)
@@ -332,10 +393,13 @@ class SlateWindow(Adw.ApplicationWindow):
     def _on_key_released(self, _ctrl, keyval, _keycode, _state):
         if keyval == Gdk.KEY_space:
             self._set_space(False)
+        elif keyval in (Gdk.KEY_Shift_L, Gdk.KEY_Shift_R):
+            self.tools.shift_held = False
 
     def _on_active_changed(self, *_):
         if not self.is_active():
             self._set_space(False)
+            self.tools.shift_held = False
 
     # ----- file I/O -----------------------------------------------------------
 

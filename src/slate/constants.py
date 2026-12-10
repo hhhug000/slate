@@ -2,7 +2,7 @@
 
 APP_ID = "io.github.slate_whiteboard.Slate"
 FILE_FORMAT = "slate"
-FILE_VERSION = 1
+FILE_VERSION = 2
 
 COLORS = {
     "charcoal": ("Charcoal", (0.17, 0.17, 0.19)),
@@ -19,7 +19,6 @@ GRID_WORLD_SPACING = 24.0  # base world-unit spacing of grid dots
 GRID_MIN_PX = 14.0  # dots never get closer than this on screen
 
 MIN_SCALE, MAX_SCALE = 0.02, 40.0
-ERASER_RADIUS_PX = 10.0
 MIN_POINT_DIST_PX = 0.6  # skip input points closer than this (screen px)
 WIDTH_TOLERANCE = 0.06  # relative width change before a new sub-path
 
@@ -44,5 +43,5 @@ CSS = """
                     box-shadow: 0 2px 10px alpha(black, 0.18), 0 0 0 1px alpha(black, 0.08); }
 .floating-toolbar separator { margin: 6px 2px; }
 /* keep toasts above the floating toolbar */
-toast { margin-bottom: 72px; }
+toast { margin-bottom: 128px; }
 """

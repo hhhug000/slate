@@ -4,29 +4,43 @@ import math
 import time
 
 import cairo
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, Gtk, Pango
 
 from slate import stylus
 from slate.constants import (
     BACKGROUND,
-    ERASER_RADIUS_PX,
     MAX_SCALE,
     MIN_POINT_DIST_PX,
     MIN_SCALE,
+    DEFAULT_PRESSURE,
     TILT_MAX_WIDEN,
     TILT_MIN_ALPHA,
     TIP_OFF_PRESSURE,
     TIP_ON_PRESSURE,
 )
-from slate.model import Stroke, erase_from_stroke, stroke_hit
-from slate.render import draw_dot_grid, draw_stroke
-from slate.tools import PIXEL_ERASER
+from slate.model import Line, Shape, Stroke, TextItem, erase_item, item_hit
+from slate.render import draw_dot_grid, draw_item, measure_text, text_layout
+from slate.tools import ARROWS, LINE, PIXEL_ERASER, SHAPE, TEXT
 
 # Input sources that can own a gesture.
 STYLUS, DRAG, MIDDLE, TIP = "stylus", "drag", "middle", "pressure-tip"
 
 TIP_STALE_SECONDS = 0.3  # a pressure-tip stroke with no events for this long is over
 PAN_BUTTONS = (Gdk.BUTTON_MIDDLE, Gdk.BUTTON_SECONDARY)  # incl. pen barrel buttons
+MIN_SHAPE_PX = 3.0  # shapes/lines smaller than this on screen are accidental taps
+
+
+class _TextEdit:
+    """Text being typed on the canvas (world coordinates)."""
+
+    def __init__(self, x, y, size, color, text="", original=None, index=None, before=None):
+        self.x, self.y = x, y
+        self.size = size
+        self.color = color
+        self.text = text
+        self.original = original  # TextItem being edited, or None for new text
+        self.index = index  # its position in page.items
+        self.before = before  # page.items before editing began (for undo)
 
 
 class InfiniteCanvas(Gtk.DrawingArea):
@@ -57,11 +71,13 @@ class InfiniteCanvas(Gtk.DrawingArea):
       proximity mid-pan), the next press recovers instead of being ignored.
     """
 
-    def __init__(self, page, tools, on_changed):
+    def __init__(self, page, tools, on_changed, on_press=None):
         super().__init__()
         self.page = page
         self.tools = tools
-        self.on_changed = on_changed  # called after any stroke/history change
+        self.on_changed = on_changed  # called after any item/history change
+        self.on_press = on_press  # called when any press/tap starts on the canvas
+        self._text = None  # _TextEdit while typing
 
         self.set_hexpand(True)
         self.set_vexpand(True)
@@ -134,6 +150,20 @@ class InfiniteCanvas(Gtk.DrawingArea):
         motion.connect("leave", lambda *_: self._set_hover(False))
         self.add_controller(motion)
 
+        # Keyboard + input method for the text tool.
+        self.set_focusable(True)
+        self._im = Gtk.IMMulticontext()
+        self._im.set_client_widget(self)
+        self._im.connect("commit", self._on_im_commit)
+        keys = Gtk.EventControllerKey()
+        keys.set_im_context(self._im)
+        keys.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(keys)
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", lambda *_: self._im.focus_in())
+        focus.connect("leave", lambda *_: self._im.focus_out())
+        self.add_controller(focus)
+
         if stylus.DEBUG_INPUT:
             legacy = Gtk.EventControllerLegacy()
             legacy.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -179,11 +209,11 @@ class InfiniteCanvas(Gtk.DrawingArea):
     def reset_view(self):
         p = self.page
         p.scale = 1.0
-        if p.strokes:
-            x0 = min(s.min_x for s in p.strokes)
-            y0 = min(s.min_y for s in p.strokes)
-            x1 = max(s.max_x for s in p.strokes)
-            y1 = max(s.max_y for s in p.strokes)
+        if p.items:
+            x0 = min(s.min_x for s in p.items)
+            y0 = min(s.min_y for s in p.items)
+            x1 = max(s.max_x for s in p.items)
+            y1 = max(s.max_y for s in p.items)
             p.offset_x = self.get_width() / 2.0 - (x0 + x1) / 2.0
             p.offset_y = self.get_height() / 2.0 - (y0 + y1) / 2.0
         else:
@@ -197,6 +227,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
             name = "grab"
         elif self._show_eraser_ring():
             name = "none"  # the eraser outline is the cursor
+        elif self.tools.tool == TEXT:
+            name = "text"
         else:
             name = "crosshair"
         self.set_cursor(Gdk.Cursor.new_from_name(name, None))
@@ -226,10 +258,17 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self._owner = owner
         self._press_pos = (x, y)
         self._pointer = self._last_input = (x, y)
+        if self.on_press is not None:
+            self.on_press()
         if self.tools.space_held or owner == MIDDLE:
             self._start_pan()
         elif erase or self.tools.is_eraser:
+            self.commit_text()
             self._start_erase(x, y)
+        elif self.tools.tool == TEXT:
+            self._text_press(x, y)
+        elif self.tools.tool in (LINE, SHAPE):
+            self._start_shape(x, y)
         else:
             self._start_stroke()
             self._add_sample(x, y, pressure, tilt)
@@ -257,6 +296,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
         elif self._mode == "erase":
             for sx, sy, _p, _t in samples:
                 self._erase_at(sx, sy)
+        elif self._mode == "shape":
+            self._update_shape(x, y)
 
     def _input_end(self, owner, final_sample=None):
         if self._owner != owner:
@@ -273,13 +314,20 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self._mode = None
         if mode == "draw" and self._live is not None:
             if self._live.points:
-                self.page.add_stroke(self._live)
+                self.page.add_item(self._live)
+                self.on_changed()
+            self._live = None
+            self.queue_draw()
+        elif mode == "shape" and self._live is not None:
+            item, scale = self._live, self.page.scale
+            if max(abs(item.x1 - item.x0), abs(item.y1 - item.y0)) * scale >= MIN_SHAPE_PX:
+                self.page.add_item(item)
                 self.on_changed()
             self._live = None
             self.queue_draw()
         elif mode == "erase" and self._erase_kind == PIXEL_ERASER:
             if self._erase_changed:
-                self.page.push(("replace", self._erase_before, list(self.page.strokes)))
+                self.page.push(("replace", self._erase_before, list(self.page.items)))
                 self.on_changed()
         elif mode == "erase" and self._erased:
             self.page.push(("erase", self._erased))
@@ -292,9 +340,10 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self.update_cursor()
 
     def cancel_gesture(self):
-        """Commit any in-progress gesture (before undo, save, page switch)."""
+        """Commit any in-progress gesture or text (before undo, save, page switch)."""
         if self._owner is not None:
             self._finish()
+        self.commit_text()
 
     # ----- drawing / erasing / panning -----------------------------------------
 
@@ -314,7 +363,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self._live = None
         self._erase_kind = self.tools.eraser_for_input()
         self._erased = []
-        self._erase_before = list(self.page.strokes)
+        self._erase_before = list(self.page.items)
         self._erase_changed = False
         self._last_erase = None
         self._erase_at(x, y)
@@ -324,6 +373,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
         stroke = self._live
         scale = self.page.scale
         wx, wy = self.screen_to_world(sx, sy)
+        if not self.tools.pressure:
+            pressure = DEFAULT_PRESSURE
         width_px = self.tools.base_width * stylus.pressure_to_width_factor(pressure)
         width_px *= 1.0 + TILT_MAX_WIDEN * tilt
         w = width_px / scale
@@ -343,7 +394,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
     def _erase_at(self, sx, sy):
         page = self.page
         wx, wy = self.screen_to_world(sx, sy)
-        radius = ERASER_RADIUS_PX / page.scale
+        radius = self.tools.eraser_radius / page.scale
         pixel = self._erase_kind == PIXEL_ERASER
         # Sample along the eraser path so fast swipes don't skip strokes;
         # the pixel eraser samples densely so its cut edges stay smooth.
@@ -362,18 +413,164 @@ class InfiniteCanvas(Gtk.DrawingArea):
             y0 = min(y for _, y in samples) - radius
             x1 = max(x for x, _ in samples) + radius
             y1 = max(y for _, y in samples) + radius
-            for index in range(len(page.strokes) - 1, -1, -1):
-                stroke = page.strokes[index]
-                if not stroke.intersects(x0, y0, x1, y1):
+            for index in range(len(page.items) - 1, -1, -1):
+                item = page.items[index]
+                if not item.intersects(x0, y0, x1, y1):
                     continue
-                pieces = erase_from_stroke(stroke, samples, radius)
+                pieces = erase_item(item, samples, radius)
                 if pieces is not None:
-                    page.replace_stroke(index, pieces)
+                    page.replace_item(index, pieces)
                     self._erase_changed = True
             return
-        for stroke in list(page.strokes):
-            if any(stroke_hit(stroke, x, y, radius) for x, y in samples):
-                self._erased.append((page.remove_stroke(stroke), stroke))
+        for item in list(page.items):
+            if any(item_hit(item, x, y, radius) for x, y in samples):
+                self._erased.append((page.remove_item(item), item))
+
+    # ----- lines & shapes -----------------------------------------------------------
+
+    def _start_shape(self, x, y):
+        self._mode = "shape"
+        wx, wy = self.screen_to_world(x, y)
+        scale = self.page.scale
+        width = self.tools.base_width / scale
+        if self.tools.tool == LINE:
+            arrow_start, arrow_end = ARROWS[self.tools.arrow]
+            head = (10.0 + 2.4 * self.tools.base_width) / scale
+            self._live = Line(self.tools.rgba, wx, wy, wx, wy, width, arrow_start, arrow_end,
+                              self.tools.dashed, head)
+        else:
+            self._live = Shape(self.tools.shape_kind, self.tools.rgba, wx, wy, wx, wy, width, self.tools.fill)
+
+    def _update_shape(self, x, y):
+        item = self._live
+        wx, wy = self.screen_to_world(x, y)
+        dx, dy = wx - item.x0, wy - item.y0
+        if self.tools.shift_held:
+            if isinstance(item, Line):  # snap to 15° steps
+                step = math.pi / 12.0
+                angle = round(math.atan2(dy, dx) / step) * step
+                length = math.hypot(dx, dy)
+                dx, dy = math.cos(angle) * length, math.sin(angle) * length
+            else:  # square / circle / equal-sided box
+                side = max(abs(dx), abs(dy))
+                dx, dy = math.copysign(side, dx), math.copysign(side, dy)
+        item.set_end(item.x0 + dx, item.y0 + dy)
+        self.queue_draw()
+
+    # ----- text ------------------------------------------------------------------------
+
+    def is_editing_text(self):
+        return self._text is not None
+
+    def _text_press(self, x, y):
+        self._mode = "noop"  # the rest of this press is ignored
+        page = self.page
+        wx, wy = self.screen_to_world(x, y)
+        pad = 4.0 / page.scale
+        editing = self._text
+        if editing is not None:
+            width, height = measure_text(editing.text, editing.size)
+            if editing.x - pad <= wx <= editing.x + width + pad and editing.y - pad <= wy <= editing.y + height + pad:
+                return  # tapping inside the text being edited keeps editing
+            self.commit_text()
+        hit = next(
+            (item for item in reversed(page.items)
+             if isinstance(item, TextItem)
+             and item.min_x - pad <= wx <= item.max_x + pad and item.min_y - pad <= wy <= item.max_y + pad),
+            None,
+        )
+        if hit is not None:
+            before = list(page.items)
+            index = page.remove_item(hit)
+            self._text = _TextEdit(hit.x, hit.y, hit.size, hit.color, hit.text, hit, index, before)
+        elif editing is not None:
+            return  # a tap outside the text just finishes it
+        else:
+            size = self.tools.text_px / page.scale
+            self._text = _TextEdit(wx, wy - size * 0.65, size, self.tools.rgba)
+        self.grab_focus()
+        self.queue_draw()
+
+    def commit_text(self):
+        """Finish text editing: add, update or (if emptied) remove the text."""
+        edit = self._text
+        if edit is None:
+            return
+        self._text = None
+        page = self.page
+        text = edit.text if edit.text.strip() else ""
+        new = None
+        if text:
+            width, height = measure_text(text, edit.size)
+            new = TextItem(edit.color, edit.x, edit.y, text, edit.size, width, height)
+        original = edit.original
+        if original is None:
+            if new is not None:
+                page.add_item(new)
+                self.on_changed()
+        elif new is not None and (new.text, new.size, new.color) == (original.text, original.size, original.color):
+            page.insert_item(edit.index, original)  # unchanged: no undo step
+        else:
+            if new is not None:
+                page.insert_item(edit.index, new)
+            page.push(("replace", edit.before, list(page.items)))
+            self.on_changed()
+        self.queue_draw()
+
+    def apply_tool_options(self):
+        """Apply color / text size changes to the text being edited."""
+        if self._text is not None:
+            self._text.color = self.tools.rgba
+            self._text.size = self.tools.text_px / self.page.scale
+            self.queue_draw()
+
+    def _on_im_commit(self, _im, string):
+        if self._text is not None:
+            self._text.text += string
+            self.queue_draw()
+
+    def _on_key_pressed(self, _controller, keyval, _keycode, state):
+        if self._text is None:
+            return False
+        if keyval == Gdk.KEY_Escape:
+            self.commit_text()
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            if state & Gdk.ModifierType.CONTROL_MASK:
+                self.commit_text()
+            else:
+                self._text.text += "\n"
+                self.queue_draw()
+            return True
+        if keyval == Gdk.KEY_BackSpace:
+            self._text.text = self._text.text[:-1]
+            self.queue_draw()
+            return True
+        return False
+
+    def _draw_text_editor(self, cr):
+        edit = self._text
+        scale = self.page.scale
+        preview = TextItem(edit.color, edit.x, edit.y, edit.text, edit.size)
+        layout = text_layout(cr, preview)
+        if edit.text:
+            draw_item(cr, preview)
+        pad = 4.0 / scale
+        cr.rectangle(edit.x - pad, edit.y - pad, preview.width + 2 * pad, preview.height + 2 * pad)
+        cr.set_source_rgba(0.21, 0.52, 0.89, 0.9)
+        cr.set_line_width(1.2 / scale)
+        cr.set_dash([4.0 / scale, 3.0 / scale])
+        cr.stroke()
+        cr.set_dash([])
+        strong, _weak = layout.get_cursor_pos(len(edit.text.encode("utf-8")))
+        cx = edit.x + strong.x / Pango.SCALE
+        cy = edit.y + strong.y / Pango.SCALE
+        cr.move_to(cx, cy)
+        cr.line_to(cx, cy + strong.height / Pango.SCALE)
+        r, g, b, _a = edit.color
+        cr.set_source_rgb(r, g, b)
+        cr.set_line_width(max(1.5 / scale, edit.size * 0.06))
+        cr.stroke()
 
     # ----- eraser outline ----------------------------------------------------------
 
@@ -387,7 +584,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
         cr.save()
         cr.identity_matrix()
         cr.new_path()
-        cr.arc(x, y, ERASER_RADIUS_PX, 0, 2 * math.pi)
+        cr.arc(x, y, self.tools.eraser_radius, 0, 2 * math.pi)
         cr.set_line_width(3.0)
         cr.set_source_rgba(1, 1, 1, 0.8)
         cr.stroke_preserve()
@@ -588,12 +785,18 @@ class InfiniteCanvas(Gtk.DrawingArea):
         cr.paint()
         if self._show_eraser_ring():
             self._draw_eraser_ring(cr)
-        if self._live is not None and self._live.points:
+        live = self._live
+        if (live is not None and not (isinstance(live, Stroke) and not live.points)) or self._text is not None:
+            cr.save()
             cr.translate(page.offset_x, page.offset_y)
             cr.scale(page.scale, page.scale)
             cr.set_line_cap(cairo.LineCap.ROUND)
             cr.set_line_join(cairo.LineJoin.ROUND)
-            draw_stroke(cr, self._live, page.scale)
+            if live is not None:
+                draw_item(cr, live, page.scale)
+            if self._text is not None:
+                self._draw_text_editor(cr)
+            cr.restore()
 
     def _render_committed(self, cr, width, height):
         page = self.page
@@ -605,6 +808,6 @@ class InfiniteCanvas(Gtk.DrawingArea):
         cr.scale(page.scale, page.scale)
         cr.set_line_cap(cairo.LineCap.ROUND)
         cr.set_line_join(cairo.LineJoin.ROUND)
-        for stroke in page.strokes:
-            if stroke.intersects(x0, y0, x1, y1):  # viewport culling
-                draw_stroke(cr, stroke, page.scale)
+        for item in page.items:
+            if item.intersects(x0, y0, x1, y1):  # viewport culling
+                draw_item(cr, item, page.scale)
