@@ -18,12 +18,12 @@ PREVIEW_SIZE = 28
 
 
 class FloatingToolbar(Gtk.Box):
-    """Tools, color presets and a thickness slider with a live preview dot.
+    """Tools, one color dot and a thickness slider with a live preview dot.
 
-    Tool and color buttons are bound to the window's stateful "win.tool" and
-    "win.color" actions; the slider writes ToolState.base_width directly.
-    `on_tool_clicked(tool)` runs whenever a tool button is clicked, even if
-    that tool is already active (it opens the tool's options bar).
+    Tool buttons are bound to the window's stateful "win.tool" action; the
+    slider writes ToolState.base_width directly. `on_tool_clicked(name)` runs
+    whenever a tool button is clicked, even if that tool is already active,
+    and with "color" for the color dot (it opens the matching options bar).
     """
 
     def __init__(self, tools, on_tool_clicked=None):
@@ -46,11 +46,12 @@ class FloatingToolbar(Gtk.Box):
         self.append(group)
         self.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
 
-        group = Gtk.Box(spacing=2)
-        for key, (label, _rgb) in COLORS.items():
-            swatch = Gtk.Box(css_classes=["swatch", f"swatch-{key}"], valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
-            group.append(self._toggle("win.color", key, label, child=swatch))
-        self.append(group)
+        # A single dot showing the current color; the choices are in the options bar.
+        self.color_dot = Gtk.Box(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+        self.color_button = Gtk.Button(child=self.color_dot, focus_on_click=False, css_classes=["flat"])
+        if on_tool_clicked is not None:
+            self.color_button.connect("clicked", lambda _b: on_tool_clicked("color"))
+        self.append(self.color_button)
         self.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
 
         # Logarithmic slider: fine control for thin lines, still reaches thick.
@@ -66,6 +67,7 @@ class FloatingToolbar(Gtk.Box):
         self.preview.set_draw_func(self._draw_preview)
         self.append(self.preview)
         self._update_tooltip()
+        self.refresh()
 
     @staticmethod
     def _toggle(action, target, tooltip, **kwargs):
@@ -75,15 +77,19 @@ class FloatingToolbar(Gtk.Box):
         return btn
 
     def is_tool_button(self, widget):
-        """True if `widget` is (inside) one of the tool buttons."""
-        return any(widget is btn or widget.is_ancestor(btn) for btn in self.tool_buttons)
+        """True if `widget` is (inside) a button that opens an options bar."""
+        buttons = (*self.tool_buttons, self.color_button)
+        return any(widget is btn or widget.is_ancestor(btn) for btn in buttons)
 
     def set_width(self, width):
         """Programmatic change (keyboard shortcuts); clamps to the range."""
         self.scale.set_value(width_to_slider(width))
 
     def refresh(self):
-        """Redraw the preview after a color change."""
+        """Update the color dot and preview after a color change."""
+        key = self.tools.color_key
+        self.color_dot.set_css_classes(["swatch", f"swatch-{key}"])
+        self.color_button.set_tooltip_text(f"Color: {COLORS[key][0]}")
         self.preview.queue_draw()
 
     def _on_scale_changed(self, scale):

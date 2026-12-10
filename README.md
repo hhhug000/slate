@@ -54,6 +54,7 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | Rectangle, ellipse, triangle | Shape tool, drag. Hold Shift for a square or circle |
 | Type text | Text tool, click and type. Enter adds a line; Esc, Ctrl+Enter or clicking elsewhere finishes. Click existing text to edit it |
 | Tool options | Click a tool's button; click or tap elsewhere to close |
+| Change color | Click the color dot, then pick a color |
 | Erase whole items | Stroke Eraser tool |
 | Erase only where you rub | Pixel Eraser tool |
 | Erase with the pen's eraser end | Uses whichever eraser you picked last |
@@ -75,7 +76,7 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | `slate/app.py` | `SlateApp`, keyboard shortcuts, `main()` |
 | `slate/window.py` | `SlateWindow`: tabs, header bar, dialogs, save and open |
 | `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |
-| `slate/floatbar.py` | Floating toolbar: tools, colors, thickness slider |
+| `slate/floatbar.py` | Floating toolbar: tools, color dot, thickness slider |
 | `slate/toolopts.py` | Per-tool options bar |
 | `slate/penclick.py` | Pen taps on buttons, tabs, menus and sliders when the driver sends no clicks |
 | `slate/stylus.py` | Pressure, tilt, backlog and event-history helpers |

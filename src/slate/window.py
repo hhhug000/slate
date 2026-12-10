@@ -174,7 +174,7 @@ class SlateWindow(Adw.ApplicationWindow):
                 canvas.commit_text()
             canvas.update_cursor()
             canvas.queue_draw()  # show/hide the eraser outline
-        if self.options.shown and self.options.current != self.tools.tool:
+        if self.options.shown and self.options.current not in (self.tools.tool, "color"):
             self.options.hide_options()
 
     def _on_color_state(self, action, value):

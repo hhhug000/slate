@@ -8,10 +8,11 @@ import math
 
 from gi.repository import GLib, Gtk
 
+from slate.constants import COLORS, PALETTE_COLUMNS
 from slate.tools import LINE, MAX_ERASER_RADIUS, MIN_ERASER_RADIUS, PEN, PIXEL_ERASER, SHAPE, STROKE_ERASER, TEXT
 
-# tool -> stack page
-PAGES = {PEN: "pen", STROKE_ERASER: "eraser", PIXEL_ERASER: "eraser", LINE: "line", SHAPE: "shape", TEXT: "text"}
+# tool (or "color" for the color dot) -> stack page
+PAGES = {"color": "color", PEN: "pen", STROKE_ERASER: "eraser", PIXEL_ERASER: "eraser", LINE: "line", SHAPE: "shape", TEXT: "text"}
 ERASER_PREVIEW = 44
 
 
@@ -53,6 +54,12 @@ class ToolOptions(Gtk.Revealer):
         self.stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False, interpolate_size=True,
                                transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.stack.add_named(_row(_check("win.pressure", "Line width follows pen pressure", label="Pressure")), "pen")
+        palette = Gtk.Grid(row_spacing=2, column_spacing=2)
+        for index, (key, (label, _rgb, _hex)) in enumerate(COLORS.items()):
+            swatch = Gtk.Box(css_classes=["swatch", f"swatch-{key}"], valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+            palette.attach(_radio("win.color", key, label, child=swatch),
+                           index % PALETTE_COLUMNS, index // PALETTE_COLUMNS, 1, 1)
+        self.stack.add_named(palette, "color")
         self.stack.add_named(self._eraser_page(), "eraser")
         self.stack.add_named(_row(
             _radio("win.arrow", "none", "No arrowhead", icon_name="slate-arrow-none-symbolic"),
