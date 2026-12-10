@@ -10,8 +10,8 @@ COLORS = {
     "red": ("Red", (0.84, 0.16, 0.16)),
     "green": ("Green", (0.13, 0.58, 0.29)),
 }
-SIZES = [("fine", "Fine", 1.6), ("medium", "Medium", 3.2), ("thick", "Thick", 7.0)]
-SIZE_WIDTH = {key: width for key, _label, width in SIZES}
+MIN_WIDTH, MAX_WIDTH = 0.8, 30.0  # thickness slider range, screen px
+DEFAULT_WIDTH = 3.2
 
 BACKGROUND = (0.988, 0.988, 0.980)
 GRID_DOT = (0.0, 0.0, 0.0, 0.20)
@@ -39,8 +39,10 @@ CSS = """
 .swatch-blue { background-color: #1c61d9; }
 .swatch-red { background-color: #d62929; }
 .swatch-green { background-color: #21944a; }
-.size-dot { border-radius: 999px; background-color: currentColor; }
-.size-fine { min-width: 4px; min-height: 4px; }
-.size-medium { min-width: 8px; min-height: 8px; }
-.size-thick { min-width: 13px; min-height: 13px; }
+.floating-toolbar { padding: 6px; border-radius: 16px;
+                    background-color: @popover_bg_color; color: @popover_fg_color;
+                    box-shadow: 0 2px 10px alpha(black, 0.18), 0 0 0 1px alpha(black, 0.08); }
+.floating-toolbar separator { margin: 6px 2px; }
+/* keep toasts above the floating toolbar */
+toast { margin-bottom: 72px; }
 """

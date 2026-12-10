@@ -60,6 +60,7 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | Rename page | F2, or right-click the tab |
 | Undo / redo | Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) |
 | Pen / stroke eraser / pixel eraser | Ctrl+1 / Ctrl+2 / Ctrl+3 |
+| Thinner / thicker stroke | Ctrl+[ / Ctrl+], or the slider in the floating toolbar |
 | Open / save / save as | Ctrl+O / Ctrl+S / Ctrl+Shift+S |
 
 ## Code layout
@@ -69,6 +70,8 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | `slate/app.py` | `SlateApp`, keyboard shortcuts, `main()` |
 | `slate/window.py` | `SlateWindow`: tabs, header bar, dialogs, save and open |
 | `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |
+| `slate/floatbar.py` | Floating toolbar: tools, colors, thickness slider |
+| `slate/penclick.py` | Pen taps on buttons, tabs, menus and sliders when the driver sends no clicks |
 | `slate/stylus.py` | Pressure, tilt, backlog and event-history helpers |
 | `slate/render.py` | Cairo stroke and dot-grid drawing |
 | `slate/model.py` | `Stroke`, `Page`, undo and redo history |

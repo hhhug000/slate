@@ -26,6 +26,8 @@ class SlateApp(Adw.Application):
         "win.tool::pen": ["<Control>1"],
         "win.tool::eraser": ["<Control>2"],
         "win.tool::pixel-eraser": ["<Control>3"],
+        "win.thinner": ["<Control>bracketleft"],
+        "win.thicker": ["<Control>bracketright"],
         "window.close": ["<Control>q"],
     }
 

@@ -1,6 +1,6 @@
 """Tool state shared by the window (header bar) and every canvas."""
 
-from slate.constants import COLORS, SIZE_WIDTH
+from slate.constants import COLORS, DEFAULT_WIDTH
 
 PEN = "pen"
 STROKE_ERASER = "eraser"  # removes whole strokes on contact
@@ -13,7 +13,7 @@ class ToolState:
         self.tool = PEN  # PEN, STROKE_ERASER or PIXEL_ERASER
         self.eraser_kind = STROKE_ERASER  # last eraser picked; used by the pen's eraser end
         self.color_key = "charcoal"
-        self.size_key = "medium"
+        self.base_width = DEFAULT_WIDTH  # stroke thickness in screen px at full pressure
         self.space_held = False
 
     @property
@@ -27,7 +27,3 @@ class ToolState:
     @property
     def rgb(self):
         return COLORS[self.color_key][1]
-
-    @property
-    def base_width(self):
-        return SIZE_WIDTH[self.size_key]

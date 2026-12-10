@@ -4,7 +4,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from slate import __version__
 from slate.canvas import InfiniteCanvas
-from slate.constants import COLORS, SIZES
+from slate.floatbar import FloatingToolbar
 from slate.model import Page
 from slate.penclick import PenClickBridge
 from slate.storage import deserialize_notebook, serialize_notebook
@@ -75,36 +75,6 @@ class SlateWindow(Adw.ApplicationWindow):
             Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Clear Page", action_name="win.clear-page")
         )
 
-        sizes = Gtk.Box(css_classes=["linked"])
-        for key, label, _width in SIZES:
-            dot = Gtk.Box(css_classes=["size-dot", f"size-{key}"], valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
-            btn = Gtk.ToggleButton(child=dot, tooltip_text=f"{label} Stroke", focus_on_click=False)
-            btn.set_action_name("win.size")
-            btn.set_action_target_value(GLib.Variant("s", key))
-            sizes.append(btn)
-        header.pack_end(sizes)
-
-        colors = Gtk.Box(css_classes=["linked"])
-        for key, (label, _rgb) in COLORS.items():
-            swatch = Gtk.Box(css_classes=["swatch", f"swatch-{key}"], valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
-            btn = Gtk.ToggleButton(child=swatch, tooltip_text=label, focus_on_click=False)
-            btn.set_action_name("win.color")
-            btn.set_action_target_value(GLib.Variant("s", key))
-            colors.append(btn)
-        header.pack_end(colors)
-
-        tools = Gtk.Box(css_classes=["linked"])
-        for key, icon, tip in (
-            ("pen", "document-edit-symbolic", "Pen"),
-            ("eraser", "slate-eraser-stroke-symbolic", "Stroke Eraser (removes whole strokes)"),
-            ("pixel-eraser", "slate-eraser-pixel-symbolic", "Pixel Eraser (erases only where it touches)"),
-        ):
-            btn = Gtk.ToggleButton(icon_name=icon, tooltip_text=tip, focus_on_click=False)
-            btn.set_action_name("win.tool")
-            btn.set_action_target_value(GLib.Variant("s", key))
-            tools.append(btn)
-        header.pack_end(tools)
-
         for btn in (new_btn, undo_btn, redo_btn):
             btn.set_focus_on_click(False)
 
@@ -123,7 +93,10 @@ class SlateWindow(Adw.ApplicationWindow):
             Gtk.Button(icon_name="list-add-symbolic", tooltip_text="New Page", action_name="win.new-page", css_classes=["flat"])
         )
 
-        self.toasts = Adw.ToastOverlay(child=self.tab_view)
+        self.floatbar = FloatingToolbar(self.tools)
+        canvas_area = Gtk.Overlay(child=self.tab_view)
+        canvas_area.add_overlay(self.floatbar)
+        self.toasts = Adw.ToastOverlay(child=canvas_area)
 
         toolbar_view = Adw.ToolbarView()
         toolbar_view.add_top_bar(header)
@@ -148,6 +121,8 @@ class SlateWindow(Adw.ApplicationWindow):
             "zoom-in": lambda *_: self._canvas_call("zoom_center", 1.25),
             "zoom-out": lambda *_: self._canvas_call("zoom_center", 0.8),
             "about": lambda *_: self._show_about(),
+            "thinner": lambda *_: self._change_width(1 / 1.25),
+            "thicker": lambda *_: self._change_width(1.25),
         }
         for name, callback in simple.items():
             action = Gio.SimpleAction.new(name, None)
@@ -157,7 +132,6 @@ class SlateWindow(Adw.ApplicationWindow):
         for name, initial, handler in (
             ("tool", self.tools.tool, self._on_tool_state),
             ("color", self.tools.color_key, self._on_color_state),
-            ("size", self.tools.size_key, self._on_size_state),
         ):
             action = Gio.SimpleAction.new_stateful(name, GLib.VariantType.new("s"), GLib.Variant("s", initial))
             action.connect("change-state", handler)
@@ -178,12 +152,12 @@ class SlateWindow(Adw.ApplicationWindow):
     def _on_color_state(self, action, value):
         action.set_state(value)
         self.tools.color_key = value.get_string()
+        self.floatbar.refresh()
         # Picking a color implies you want to draw.
         self.activate_action("win.tool", GLib.Variant("s", "pen"))
 
-    def _on_size_state(self, action, value):
-        action.set_state(value)
-        self.tools.size_key = value.get_string()
+    def _change_width(self, factor):
+        self.floatbar.set_width(self.tools.base_width * factor)
 
     # ----- pages --------------------------------------------------------------
 

@@ -399,6 +399,10 @@ class InfiniteCanvas(Gtk.DrawingArea):
     def _set_hover(self, hover, x=None, y=None, eraser_tip=None):
         changed = hover != self._hover
         self._hover = hover
+        if not hover:
+            # A pen arriving with pressure already applied (e.g. dragging the
+            # thickness slider onto the canvas) must lift before it draws.
+            self._tip_armed = False
         if x is not None:
             self._pointer = (x, y)
         if eraser_tip is not None and eraser_tip != self._hover_eraser_tip:
