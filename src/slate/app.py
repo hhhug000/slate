@@ -1,5 +1,6 @@
 """SlateApp: application object, accelerators and the entry point."""
 
+import os
 import sys
 
 from gi.repository import Adw, Gdk, Gio, Gtk
@@ -24,6 +25,7 @@ class SlateApp(Adw.Application):
         "win.zoom-out": ["<Control>minus", "<Control>KP_Subtract"],
         "win.tool::pen": ["<Control>1"],
         "win.tool::eraser": ["<Control>2"],
+        "win.tool::pixel-eraser": ["<Control>3"],
         "window.close": ["<Control>q"],
     }
 
@@ -37,6 +39,9 @@ class SlateApp(Adw.Application):
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
+        # Bundled icons (eraser tools) so they show up in every icon theme.
+        icon_theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        icon_theme.add_search_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons"))
         for action, accels in self.ACCELS.items():
             self.set_accels_for_action(action, accels)
 

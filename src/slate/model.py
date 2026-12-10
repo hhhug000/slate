@@ -99,6 +99,42 @@ def stroke_hit(stroke, x, y, radius):
     return False
 
 
+def erase_from_stroke(stroke, centers, radius):
+    """Cut the parts of `stroke` covered by eraser circles out of it.
+
+    centers: [(x, y)] eraser positions, radius in world units. Returns None
+    when the stroke is untouched, otherwise the list of remaining pieces
+    (possibly empty). The stroke is first resampled to radius/3 spacing so
+    cuts are clean even where the input points were far apart. A point is
+    removed when its round cap would reach into a circle, so the remaining
+    pieces' edges stop at the eraser boundary.
+    """
+    if not any(stroke_hit(stroke, x, y, radius) for x, y in centers):
+        return None
+    step = max(radius / 3.0, 1e-3)
+    dense = [stroke.points[0]]
+    for (ax, ay, aw), (bx, by, bw) in zip(stroke.points, stroke.points[1:]):
+        n = int(math.hypot(bx - ax, by - ay) / step)
+        for i in range(1, n + 1):
+            t = i / (n + 1)
+            dense.append((ax + (bx - ax) * t, ay + (by - ay) * t, aw + (bw - aw) * t))
+        dense.append((bx, by, bw))
+
+    pieces, run = [], []
+    for x, y, w in dense:
+        reach = radius + w / 2.0
+        reach_sq = reach * reach
+        if any((x - cx) ** 2 + (y - cy) ** 2 < reach_sq for cx, cy in centers):
+            if len(run) >= 2:
+                pieces.append(Stroke(stroke.color, run))
+            run = []
+        else:
+            run.append((x, y, w))
+    if len(run) >= 2 or (run and len(stroke.points) == 1):
+        pieces.append(Stroke(stroke.color, run))
+    return pieces
+
+
 class Page:
     """One infinite canvas: strokes, view transform and undo history.
 
@@ -106,6 +142,7 @@ class Page:
       ("add", stroke)
       ("erase", [(index, stroke), ...])   in removal order
       ("clear", [stroke, ...])
+      ("replace", strokes_before, strokes_after)   e.g. a pixel-eraser pass
     """
 
     def __init__(self, title="Page 1", strokes=None, view=(0.0, 0.0, 1.0)):
@@ -135,6 +172,11 @@ class Page:
         self._changed()
         return index
 
+    def replace_stroke(self, index, pieces):
+        """Swap one stroke for its remaining pieces, without recording history."""
+        self.strokes[index:index + 1] = pieces
+        self._changed()
+
     def clear(self):
         if not self.strokes:
             return False
@@ -153,7 +195,7 @@ class Page:
         if not self.undo_stack:
             return False
         action = self.undo_stack.pop()
-        kind, payload = action
+        kind, payload = action[0], action[1]
         if kind == "add":
             self.strokes.remove(payload)
         elif kind == "erase":
@@ -161,6 +203,8 @@ class Page:
                 self.strokes.insert(index, stroke)
         elif kind == "clear":
             self.strokes = list(payload)
+        elif kind == "replace":
+            self.strokes = list(action[1])
         self.redo_stack.append(action)
         self._changed()
         return True
@@ -169,7 +213,7 @@ class Page:
         if not self.redo_stack:
             return False
         action = self.redo_stack.pop()
-        kind, payload = action
+        kind, payload = action[0], action[1]
         if kind == "add":
             self.strokes.append(payload)
         elif kind == "erase":
@@ -177,6 +221,8 @@ class Page:
                 self.strokes.remove(stroke)
         elif kind == "clear":
             self.strokes = []
+        elif kind == "replace":
+            self.strokes = list(action[2])
         self.undo_stack.append(action)
         self._changed()
         return True

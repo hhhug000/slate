@@ -96,7 +96,8 @@ class SlateWindow(Adw.ApplicationWindow):
         tools = Gtk.Box(css_classes=["linked"])
         for key, icon, tip in (
             ("pen", "document-edit-symbolic", "Pen"),
-            ("eraser", "edit-clear-symbolic", "Eraser (removes whole strokes)"),
+            ("eraser", "slate-eraser-stroke-symbolic", "Stroke Eraser (removes whole strokes)"),
+            ("pixel-eraser", "slate-eraser-pixel-symbolic", "Pixel Eraser (erases only where it touches)"),
         ):
             btn = Gtk.ToggleButton(icon_name=icon, tooltip_text=tip, focus_on_click=False)
             btn.set_action_name("win.tool")
@@ -167,9 +168,12 @@ class SlateWindow(Adw.ApplicationWindow):
     def _on_tool_state(self, action, value):
         action.set_state(value)
         self.tools.tool = value.get_string()
+        if self.tools.is_eraser:
+            self.tools.eraser_kind = self.tools.tool
         canvas = self.current_canvas()
         if canvas:
             canvas.update_cursor()
+            canvas.queue_draw()  # show/hide the eraser outline
 
     def _on_color_state(self, action, value):
         action.set_state(value)

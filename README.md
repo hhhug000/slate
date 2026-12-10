@@ -50,14 +50,16 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 | Action | Input |
 | --- | --- |
 | Draw | Stylus tip, or left mouse drag |
-| Erase whole strokes | Stylus eraser tip, or the Eraser tool |
+| Erase whole strokes | Stroke Eraser tool |
+| Erase only where you rub | Pixel Eraser tool |
+| Erase with the pen's eraser end | Uses whichever eraser you picked last |
 | Pan | Middle- or right-button drag (incl. pen side buttons), Space + drag, or two-finger touchpad scroll |
 | Zoom at cursor | Mouse wheel, Ctrl + touchpad scroll, or pinch |
 | Zoom in / out / reset | Ctrl + `+`, Ctrl + `-`, Ctrl + 0 |
 | New / close page | Ctrl+T / Ctrl+W |
 | Rename page | F2, or right-click the tab |
 | Undo / redo | Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) |
-| Pen / eraser tool | Ctrl+1 / Ctrl+2 |
+| Pen / stroke eraser / pixel eraser | Ctrl+1 / Ctrl+2 / Ctrl+3 |
 | Open / save / save as | Ctrl+O / Ctrl+S / Ctrl+Shift+S |
 
 ## Code layout

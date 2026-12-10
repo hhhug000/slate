@@ -1,6 +1,6 @@
 import unittest
 
-from slate.model import Page, Stroke, stroke_hit
+from slate.model import Page, Stroke, erase_from_stroke, stroke_hit
 
 
 class StrokeTests(unittest.TestCase):
@@ -55,6 +55,41 @@ class HistoryTests(unittest.TestCase):
         self.assertTrue(p.can_redo())
         p.add_stroke(Stroke((0, 0, 0, 1), [(1, 1, 1)]))
         self.assertFalse(p.can_redo())
+
+
+class PixelEraseTests(unittest.TestCase):
+    def line(self):
+        return Stroke((0, 0, 0, 1), [(0, 0, 2), (100, 0, 2)])
+
+    def test_untouched_stroke_returns_none(self):
+        self.assertIsNone(erase_from_stroke(self.line(), [(50, 50)], 5))
+
+    def test_middle_cut_splits_in_two(self):
+        pieces = erase_from_stroke(self.line(), [(50, 0)], 5)
+        self.assertEqual(len(pieces), 2)
+        left, right = pieces
+        # Remaining caps must not reach into the eraser circle (radius 5).
+        self.assertLessEqual(left.max_x, 45.0 + 1e-6)
+        self.assertGreaterEqual(right.min_x, 55.0 - 1e-6)
+        self.assertGreater(left.max_x, 40.0)  # but nothing far beyond was lost
+        self.assertLess(right.min_x, 60.0)
+
+    def test_end_cut_and_full_erase(self):
+        self.assertEqual(len(erase_from_stroke(self.line(), [(0, 0)], 5)), 1)
+        self.assertEqual(erase_from_stroke(self.line(), [(x, 0) for x in range(0, 101, 5)], 5), [])
+
+    def test_replace_undo_redo(self):
+        p = Page()
+        a = self.line()
+        p.add_stroke(a)
+        before = list(p.strokes)
+        p.replace_stroke(0, erase_from_stroke(a, [(50, 0)], 5))
+        p.push(("replace", before, list(p.strokes)))
+        self.assertEqual(len(p.strokes), 2)
+        p.undo()
+        self.assertEqual(p.strokes, [a])
+        p.redo()
+        self.assertEqual(len(p.strokes), 2)
 
 
 if __name__ == "__main__":

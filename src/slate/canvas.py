@@ -18,8 +18,9 @@ from slate.constants import (
     TIP_OFF_PRESSURE,
     TIP_ON_PRESSURE,
 )
-from slate.model import Stroke, stroke_hit
+from slate.model import Stroke, erase_from_stroke, stroke_hit
 from slate.render import draw_dot_grid, draw_stroke
+from slate.tools import PIXEL_ERASER
 
 # Input sources that can own a gesture.
 STYLUS, DRAG, MIDDLE, TIP = "stylus", "drag", "middle", "pressure-tip"
@@ -73,7 +74,12 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self._live = None  # Stroke being drawn
         self._live_tilt_sum = 0.0
         self._live_tilt_n = 0
-        self._erased = []  # [(index, stroke)] during an eraser gesture
+        self._erased = []  # [(index, stroke)] during a stroke-eraser gesture
+        self._erase_kind = None  # tools.STROKE_ERASER or tools.PIXEL_ERASER
+        self._erase_before = None  # stroke list before a pixel-eraser gesture
+        self._erase_changed = False
+        self._hover = False  # pointer/pen is over the canvas
+        self._hover_eraser_tip = False  # pen's eraser end is hovering
         self._last_erase = None  # last eraser position (world)
         self._pan_origin = None  # (offset_x, offset_y) when panning began
         self._press_pos = (0.0, 0.0)  # widget coords where the gesture began
@@ -125,6 +131,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
         motion = Gtk.EventControllerMotion()
         motion.connect("motion", self._on_pointer_motion)
         motion.connect("enter", self._on_pointer_motion)
+        motion.connect("leave", lambda *_: self._set_hover(False))
         self.add_controller(motion)
 
         if stylus.DEBUG_INPUT:
@@ -188,8 +195,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
             name = "grabbing"
         elif self.tools.space_held:
             name = "grab"
-        elif self.tools.tool == "eraser" or self._mode == "erase":
-            name = "cell"
+        elif self._show_eraser_ring():
+            name = "none"  # the eraser outline is the cursor
         else:
             name = "crosshair"
         self.set_cursor(Gdk.Cursor.new_from_name(name, None))
@@ -221,7 +228,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self._pointer = self._last_input = (x, y)
         if self.tools.space_held or owner == MIDDLE:
             self._start_pan()
-        elif erase or self.tools.tool == "eraser":
+        elif erase or self.tools.is_eraser:
             self._start_erase(x, y)
         else:
             self._start_stroke()
@@ -270,10 +277,16 @@ class InfiniteCanvas(Gtk.DrawingArea):
                 self.on_changed()
             self._live = None
             self.queue_draw()
+        elif mode == "erase" and self._erase_kind == PIXEL_ERASER:
+            if self._erase_changed:
+                self.page.push(("replace", self._erase_before, list(self.page.strokes)))
+                self.on_changed()
         elif mode == "erase" and self._erased:
             self.page.push(("erase", self._erased))
             self.on_changed()
         self._erased = []
+        self._erase_before = None
+        self._erase_changed = False
         self._last_erase = None
         self._pan_origin = None
         self.update_cursor()
@@ -299,7 +312,10 @@ class InfiniteCanvas(Gtk.DrawingArea):
     def _start_erase(self, x, y):
         self._mode = "erase"
         self._live = None
+        self._erase_kind = self.tools.eraser_for_input()
         self._erased = []
+        self._erase_before = list(self.page.strokes)
+        self._erase_changed = False
         self._last_erase = None
         self._erase_at(x, y)
 
@@ -328,21 +344,69 @@ class InfiniteCanvas(Gtk.DrawingArea):
         page = self.page
         wx, wy = self.screen_to_world(sx, sy)
         radius = ERASER_RADIUS_PX / page.scale
-        # Sample along the eraser path so fast swipes don't skip strokes.
+        pixel = self._erase_kind == PIXEL_ERASER
+        # Sample along the eraser path so fast swipes don't skip strokes;
+        # the pixel eraser samples densely so its cut edges stay smooth.
+        spacing = radius * (0.4 if pixel else 1.0)
         samples = [(wx, wy)]
         if self._last_erase is not None:
             lx, ly = self._last_erase
-            steps = int(math.hypot(wx - lx, wy - ly) / radius)
+            steps = int(math.hypot(wx - lx, wy - ly) / spacing)
             for i in range(1, steps + 1):
                 t = i / (steps + 1)
                 samples.append((lx + (wx - lx) * t, ly + (wy - ly) * t))
         self._last_erase = (wx, wy)
-        hit = False
+        self.queue_draw()  # eraser outline follows the pointer
+        if pixel:
+            x0 = min(x for x, _ in samples) - radius
+            y0 = min(y for _, y in samples) - radius
+            x1 = max(x for x, _ in samples) + radius
+            y1 = max(y for _, y in samples) + radius
+            for index in range(len(page.strokes) - 1, -1, -1):
+                stroke = page.strokes[index]
+                if not stroke.intersects(x0, y0, x1, y1):
+                    continue
+                pieces = erase_from_stroke(stroke, samples, radius)
+                if pieces is not None:
+                    page.replace_stroke(index, pieces)
+                    self._erase_changed = True
+            return
         for stroke in list(page.strokes):
             if any(stroke_hit(stroke, x, y, radius) for x, y in samples):
                 self._erased.append((page.remove_stroke(stroke), stroke))
-                hit = True
-        if hit:
+
+    # ----- eraser outline ----------------------------------------------------------
+
+    def _show_eraser_ring(self):
+        if self._mode == "pan" or self.tools.space_held:
+            return False
+        return self._mode == "erase" or (self._hover and (self.tools.is_eraser or self._hover_eraser_tip))
+
+    def _draw_eraser_ring(self, cr):
+        x, y = self._pointer
+        cr.save()
+        cr.identity_matrix()
+        cr.new_path()
+        cr.arc(x, y, ERASER_RADIUS_PX, 0, 2 * math.pi)
+        cr.set_line_width(3.0)
+        cr.set_source_rgba(1, 1, 1, 0.8)
+        cr.stroke_preserve()
+        cr.set_line_width(1.2)
+        cr.set_source_rgba(0.1, 0.1, 0.12, 0.75)
+        cr.stroke()
+        cr.restore()
+
+    def _set_hover(self, hover, x=None, y=None, eraser_tip=None):
+        changed = hover != self._hover
+        self._hover = hover
+        if x is not None:
+            self._pointer = (x, y)
+        if eraser_tip is not None and eraser_tip != self._hover_eraser_tip:
+            self._hover_eraser_tip = eraser_tip
+            changed = True
+        if changed:
+            self.update_cursor()
+        if changed or self._show_eraser_ring():
             self.queue_draw()
 
     # ----- Gtk.GestureStylus -------------------------------------------------------
@@ -372,6 +436,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
     def _on_stylus_proximity(self, gesture, x, y):
         """Hover motion / proximity in-out. Drives the pressure-tip fallback."""
         ok, pressure = stylus.gesture_pressure(gesture)
+        if self._owner is None:
+            self._set_hover(True, x, y, eraser_tip=stylus.is_eraser(gesture.get_device_tool()))
         if stylus.DEBUG_INPUT and self._hover_logged % 40 == 0:
             tool = gesture.get_device_tool()
             stylus.debug(
@@ -455,7 +521,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
     # ----- scroll / pinch / pointer --------------------------------------------
 
     def _on_pointer_motion(self, _controller, x, y):
-        self._pointer = (x, y)
+        self._set_hover(True, x, y)
 
     def _on_scroll(self, controller, dx, dy):
         state = controller.get_current_event_state()
@@ -516,6 +582,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
             self._cache_key = key
         cr.set_source_surface(self._cache, 0, 0)
         cr.paint()
+        if self._show_eraser_ring():
+            self._draw_eraser_ring(cr)
         if self._live is not None and self._live.points:
             cr.translate(page.offset_x, page.offset_y)
             cr.scale(page.scale, page.scale)
