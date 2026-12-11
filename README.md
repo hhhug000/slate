@@ -9,7 +9,7 @@ From the source tree, no install needed:
 
 ```sh
 ./run.py                     # opens Home
-./run.py lesson.slate        # import a notebook and open it
+./run.py lesson.slate        # open a page file
 ./run.py --debug-input       # log pen/mouse events to the terminal
 ```
 
@@ -49,27 +49,31 @@ Poppler is only needed to import PDFs.
 
 ## Home and saving
 
-Home shows every canvas as a thumbnail. Click one to open it in a tab.
-Each thumbnail has a menu button to open, rename or delete that canvas.
-Press **Select** to tick several, then act on them together.
+Each page is one `.slate` file, saved wherever you choose. Pictures and PDF pages are inside it.
 
-Canvases save automatically to `~/.local/share/slate/library`, one `.slate` file each.
-Closing a tab keeps the canvas. Deleting one from Home moves it to the trash.
-**Export Open Tabs** writes the open tabs to a single `.slate` file.
-**Import** adds a file's pages to the library as new canvases.
+Press **Ctrl+S** on a new page to pick its file. Slate then keeps that file up to date by itself.
+A dot on a tab means it has changes that aren't in a file; Slate asks before closing it.
+If something else changes or moves the file, Slate won't overwrite it; use **Save As** (Ctrl+Shift+S).
+
+Home shows recently used files. A card's menu can open, rename, remove from Home, or delete it.
+**Remove from Home** leaves the file alone. **Delete File** moves it to the trash.
+Renaming a page renames its file.
+
+**Save All Tabs as One File** bundles several pages to share. Opening such a file gives copies,
+so save each page again to keep changes.
+
+If you used an earlier version, Home offers to put those pages in a folder of your choice.
+The originals are kept in `~/.local/share/slate/library/moved`.
 
 ## Images and PDFs
 
-Add pictures and PDFs to the current page by dragging them in, pasting them (Ctrl+V), or **Import** (Ctrl+O).
+Add pictures and PDFs to the current page by dragging them in, pasting them (Ctrl+V), or **Open** (Ctrl+O).
 They go on the selected layer. Erasers don't touch them; remove one by selecting it and pressing Delete.
 
 Each PDF page is a separate item. With the Select tool, tap a page to select it, then drag to move it.
 Dragging across a page that isn't selected draws a selection loop, so you can circle writing on it.
 Moving a page leaves the writing behind unless you select both.
 Exporting as PDF gives one page per PDF page, unless you wrote outside them.
-
-Images are stored once in `~/.local/share/slate/library/assets`.
-Deleting a canvas leaves them there.
 
 ## Layers
 
@@ -114,21 +118,21 @@ Undo brings back a deleted layer.
 | Home | Ctrl+H |
 | Fullscreen | F11, or the button in the top bar |
 | Zoom buttons and minimap | Bottom right. Click the percentage for 100%; click or drag the minimap to move around |
-| Import / export open tabs | Ctrl+O / Ctrl+S |
+| Open / save / save as | Ctrl+O / Ctrl+S / Ctrl+Shift+S |
 
 ## Code layout
 
 | Module | Contents |
 | --- | --- |
 | `slate/app.py` | `SlateApp`, keyboard shortcuts, `main()` |
-| `slate/window.py` | `SlateWindow`: tabs, header bar, dialogs, autosave, import and export |
+| `slate/window.py` | `SlateWindow`: tabs, header bar, dialogs, autosave and export |
 | `slate/home.py` | Home grid of canvases |
-| `slate/library.py` | On-disk canvas library |
+| `slate/files.py` | Saving, recent files, converting old pages |
 | `slate/layers.py` | Layers panel |
 | `slate/selection.py` | Lasso, hit and transform geometry |
 | `slate/snapping.py` | Shape recognition |
 | `slate/export.py` | PNG and PDF export |
-| `slate/images.py` | Image bytes and the asset store |
+| `slate/images.py` | Embedded image data |
 | `slate/media.py` | Image decoding and PDF rasterizing |
 | `slate/navigator.py` | Zoom toolbar and minimap |
 | `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |

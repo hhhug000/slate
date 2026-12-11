@@ -20,6 +20,7 @@ class SlateApp(Adw.Application):
         "win.undo": ["<Control>z"],
         "win.redo": ["<Control><Shift>z", "<Control>y"],
         "win.save": ["<Control>s"],
+        "win.save-as": ["<Control><Shift>s"],
         "win.open": ["<Control>o"],
         "win.rename-page": ["F2"],
         "win.reset-view": ["<Control>0"],
@@ -62,7 +63,7 @@ class SlateApp(Adw.Application):
         window.present()
 
     def do_open(self, files, _n_files, _hint):
-        # One window only, so two windows never auto-save the same canvas.
+        # One window only, so two windows never auto-save the same file.
         window = self.get_active_window() or SlateWindow(self)
         for gfile in files:
             window.load(gfile)

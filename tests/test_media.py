@@ -1,6 +1,3 @@
-import json
-import os
-import tempfile
 import unittest
 
 import cairo
@@ -9,7 +6,6 @@ import slate  # noqa: F401  (selects library versions)
 from slate import media
 from slate.export import pdf_bytes, png_bytes
 from slate.images import ImageSource
-from slate.library import Library
 from slate.model import ImageItem, Layer, Line, Page, erase_item
 from slate.selection import transform_item
 from slate.storage import deserialize_notebook, serialize_notebook
@@ -39,35 +35,10 @@ class ImageTests(unittest.TestCase):
         self.assertIs(copy.source, item.source)
         self.assertEqual((copy.x, copy.width), (5, 800))
 
-    def test_exported_notebook_embeds_images(self):
+    def test_files_embed_images(self):
         raw = serialize_notebook([Page("P", [image()])])
         loaded = deserialize_notebook(raw)[0][0].items[0]
         self.assertEqual(loaded.source.data(), png())
-
-    def test_library_stores_each_image_once_outside_the_canvas(self):
-        with tempfile.TemporaryDirectory() as folder:
-            library = Library(folder)
-            item = image()
-            library.save("a", Page("A", [item, transform_item(item, dx=500)]))
-            self.assertEqual(os.listdir(os.path.join(folder, "assets")), [item.source.digest])
-            self.assertLess(os.path.getsize(library.path("a")), 1000)
-            self.assertEqual(library.load("a").page.items[1].source.data(), png())
-            self.assertEqual(len(library.entries()), 1)
-
-    def test_missing_asset_keeps_its_reference(self):
-        with tempfile.TemporaryDirectory() as folder:
-            library = Library(folder)
-            library.save("a", Page("A", [image()]))
-            os.remove(os.path.join(folder, "assets", image().source.digest))
-            library.save("a", library.load("a").page)
-            with open(library.path("a")) as handle:
-                saved = json.load(handle)["pages"][0]["layers"][0]["items"]
-            self.assertEqual(saved[0]["asset"], image().source.digest)
-
-    def test_asset_names_cannot_escape_the_folder(self):
-        with tempfile.TemporaryDirectory() as folder:
-            with self.assertRaises(ValueError):
-                Library(folder).assets.get("../../etc/passwd")
 
     def test_prepare_image(self):
         data, width, height = media.prepare_image(png())

@@ -1,10 +1,10 @@
-"""Image bytes and their on-disk asset store. No GTK imports.
+"""Image bytes. No GTK imports.
 
-Images are kept out of canvas files in the library (so autosave stays fast):
-each lives once in <library>/assets/<sha256>, shared by every copy. Exported
-.slate files embed them instead, so they stay self-contained.
+Images are embedded in .slate files. `Assets` only reads the separate image
+folder that earlier versions used, so those canvases can be converted.
 """
 
+import base64
 import hashlib
 import os
 import re
@@ -17,10 +17,17 @@ class ImageSource:
         self.digest = digest
         self.path = path
         self._data = data
+        self._encoded = None
 
     @classmethod
     def from_bytes(cls, data):
         return cls(hashlib.sha256(data).hexdigest(), bytes(data))
+
+    def encoded(self):
+        """Base64 text of the image, kept because autosave needs it repeatedly."""
+        if self._encoded is None:
+            self._encoded = base64.b64encode(self.data()).decode("ascii")
+        return self._encoded
 
     def data(self):
         """The image bytes. Raises OSError if the asset file is missing."""
@@ -46,15 +53,3 @@ class Assets:
             source = ImageSource(digest, path=os.path.join(self.directory, digest))
             self._sources[digest] = source
         return source
-
-    def put(self, source):
-        """Make sure the image is on disk. Raises OSError."""
-        target = os.path.join(self.directory, source.digest)
-        if not os.path.exists(target):
-            data = source.data()
-            os.makedirs(self.directory, exist_ok=True)
-            with open(target + ".tmp", "wb") as handle:
-                handle.write(data)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(target + ".tmp", target)

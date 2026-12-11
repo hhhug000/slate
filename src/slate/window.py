@@ -1,4 +1,6 @@
-"""SlateWindow: home grid, tabs of infinite pages, autosave and import/export."""
+"""SlateWindow: home grid, tabs of infinite pages, saving files and export."""
+
+import os
 
 import cairo
 from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gtk
@@ -6,30 +8,31 @@ from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gtk
 from slate import __version__
 from slate.canvas import InfiniteCanvas
 from slate.export import NothingToExport, pdf_bytes, png_bytes
+from slate.files import (ChangedOnDisk, Document, OldLibrary, Recent, read_notebook, safe_name, title_for,
+                         write_atomic)
 from slate.floatbar import FloatingToolbar
 from slate.home import HomeView
 from slate.images import ImageSource
 from slate.layers import LayersPanel
-from slate.library import Document, Library
 from slate.media import MediaError, PdfDocument, prepare_image
 from slate.model import ImageItem, Page
 from slate.navigator import Navigator
 from slate.toolopts import PAGES, ToolOptions
 from slate.penclick import PenClickBridge
-from slate.storage import deserialize_notebook, serialize_notebook
+from slate.storage import serialize_notebook
 from slate.tools import ToolState
 
-AUTOSAVE_DELAY_MS = 800
+AUTOSAVE_DELAY_MS = 1200
 
 
 class SlateWindow(Adw.ApplicationWindow):
-    def __init__(self, app, library=None):
+    def __init__(self, app):
         super().__init__(application=app, title="Slate")
         self.set_default_size(1280, 820)
 
         self.tools = ToolState()
-        self.library = library or Library()
-        self.file = None  # last export target, only used to suggest a name
+        self.recent = Recent()
+        self.old_library = OldLibrary()
         self._autosave_source = None
         self._hidden_toast = None
         self.clipboard = []  # copied canvas items, shared by all pages
@@ -42,7 +45,7 @@ class SlateWindow(Adw.ApplicationWindow):
         self._install_actions()
         self._build_ui()
         self.pen_clicks = PenClickBridge(self, self.tab_view, on_tap=self._on_any_press)
-        if self.library.entries():
+        if self.recent.entries() or self.old_library.files():
             self.show_home()
         else:
             self.add_page()
@@ -91,8 +94,10 @@ class SlateWindow(Adw.ApplicationWindow):
         section.append("Reset View", "win.reset-view")
         menu.append_section(None, section)
         section = Gio.Menu()
-        section.append("Import…", "win.open")
-        section.append("Export Open Tabs…", "win.save")
+        section.append("Open…", "win.open")
+        section.append("Save", "win.save")
+        section.append("Save As…", "win.save-as")
+        section.append("Save All Tabs as One File…", "win.export-tabs")
         menu.append_section(None, section)
         section = Gio.Menu()
         section.append("Export Page as PNG…", "win.export-png")
@@ -168,7 +173,8 @@ class SlateWindow(Adw.ApplicationWindow):
         canvas_area.add_overlay(self.layers_panel)
         self.navigator = Navigator(self.current_canvas)
         canvas_area.add_overlay(self.navigator)
-        self.home = HomeView(self.new_page, self.open_canvases, self._rename_canvas, self._delete_canvases)
+        self.home = HomeView(self.new_page, self.open_dialog, self.open_paths, self._rename_file,
+                             self._delete_files, self.forget_files, self._migrate_dialog)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
         self.stack.add_named(canvas_area, "editor")
         self.stack.add_named(self.home, "home")
@@ -197,8 +203,10 @@ class SlateWindow(Adw.ApplicationWindow):
             "rename-page": lambda *_: self.in_editor() and self._rename_dialog(self.tab_view.get_selected_page()),
             "rename-menu-page": lambda *_: self._rename_dialog(self._menu_page or self.tab_view.get_selected_page()),
             "close-menu-page": lambda *_: self._close_tab(self._menu_page or self.tab_view.get_selected_page()),
-            "save": lambda *_: self.export_dialog(),
-            "open": lambda *_: self.import_dialog(),
+            "save": lambda *_: self.save_current(),
+            "save-as": lambda *_: self.save_current(choose=True),
+            "export-tabs": lambda *_: self.export_dialog(),
+            "open": lambda *_: self.open_dialog(),
             "reset-view": lambda *_: self._canvas_call("reset_view"),
             "zoom-in": lambda *_: self._canvas_call("zoom_center", 1.25),
             "zoom-out": lambda *_: self._canvas_call("zoom_center", 0.8),
@@ -340,7 +348,14 @@ class SlateWindow(Adw.ApplicationWindow):
         self._set_space(False)
         self.flush(finish_input=True)
         self._set_view("home")
-        self.home.refresh(self.library.entries(), [d.id for d in self._documents()])
+        self._refresh_home()
+
+    def _refresh_home(self):
+        count = len(self.old_library.files())
+        what = "1 page" if count == 1 else f"{count} pages"
+        self.home.banner.set_title(f"Choose a folder for {what} saved by the earlier version")
+        self.home.banner.set_revealed(count > 0)
+        self.home.refresh(self.recent.entries(), [d.path for d in self._documents() if d.path])
 
     def toggle_home(self):
         if self.in_editor():
@@ -350,9 +365,23 @@ class SlateWindow(Adw.ApplicationWindow):
 
     def _update_title(self):
         canvas = self.current_canvas()
-        name = canvas.page.title if canvas else "Home"
-        self.window_title.set_subtitle(name)
+        if canvas is None:
+            name, detail = "Home", "Home"
+        else:
+            name, path = canvas.page.title, canvas.document.path
+            detail = name if path else f"{name} (not saved to a file)"
+        self.window_title.set_subtitle(detail)
+        self.window_title.set_tooltip_text(canvas.document.path if canvas else None)
         self.set_title(f"{name} – Slate")
+
+    def _update_tabs(self):
+        """A dot marks tabs with changes that aren't in any file."""
+        for tab in self._tabs():
+            document = tab.get_child().document
+            title = f"• {document.page.title}" if document.unsaved else document.page.title
+            if tab.get_title() != title:
+                tab.set_title(title)
+            tab.set_tooltip(GLib.markup_escape_text(document.path or "Not saved yet. Press Ctrl+S."))
 
     # ----- pages --------------------------------------------------------------
 
@@ -374,12 +403,13 @@ class SlateWindow(Adw.ApplicationWindow):
     def _documents(self):
         return [tab.get_child().document for tab in self._tabs()]
 
-    def _tab_for(self, canvas_id):
-        return next((t for t in self._tabs() if t.get_child().document.id == canvas_id), None)
+    def _tab_for(self, path):
+        path = os.path.realpath(path)
+        return next((t for t in self._tabs() if t.get_child().document.path == path), None)
 
     def _next_page_title(self):
-        titles = {t.get_title() for t in self._tabs()}
-        titles.update(entry.page.title for entry in self.library.entries())
+        titles = {d.page.title for d in self._documents()}
+        titles.update(title_for(p) for p in self.recent.paths)
         n = 1
         while f"Page {n}" in titles:
             n += 1
@@ -398,27 +428,38 @@ class SlateWindow(Adw.ApplicationWindow):
         canvas.document = document
         tab = self.tab_view.append(canvas)
         tab.set_title(page.title)
+        self._update_tabs()
         if select:
             self.tab_view.set_selected_page(tab)
             self._set_view("editor")
         return tab
 
-    def open_canvases(self, canvas_ids):
-        """Open library canvases in tabs (or switch to tabs already open)."""
+    def open_paths(self, paths):
+        """Open .slate files in tabs (or switch to tabs already open)."""
         first = None
-        for canvas_id in canvas_ids:
-            tab = self._tab_for(canvas_id)
+        for path in paths:
+            tab = self._tab_for(path)
             if tab is None:
                 try:
-                    entry = self.library.load(canvas_id)
+                    pages, selected = read_notebook(path)
                 except (OSError, ValueError) as exc:
-                    self._toast(f"Could not open canvas: {exc}")
+                    self._toast(f"Could not open {os.path.basename(path)}: {getattr(exc, 'strerror', None) or exc}")
                     continue
-                tab = self.add_page(select=False, document=Document(entry.page, entry.id, entry.modified))
+                self.recent.add(path)
+                if len(pages) == 1:
+                    pages[0].title = title_for(path)
+                    tab = self.add_page(select=False, document=Document(pages[0], path))
+                else:
+                    # A file holding several pages opens as copies, so saving one
+                    # page can never overwrite the others.
+                    tabs = [self.add_page(page, select=False) for page in pages]
+                    tab = tabs[selected]
+                    self._toast(f"Opened {len(pages)} pages as copies. Save each one to its own file.")
             first = first or tab
         if first is not None:
             self.tab_view.set_selected_page(first)
             self._set_view("editor")
+        return first is not None
 
     def all_pages(self):
         return [t.get_child().page for t in self._tabs()]
@@ -446,19 +487,172 @@ class SlateWindow(Adw.ApplicationWindow):
             self.tab_view.close_page(tab)
 
     def _on_close_page(self, view, tab):
-        # Closing a tab never loses work: the canvas stays in the library.
         canvas = tab.get_child()
         canvas.cancel_gesture()
-        saved = getattr(canvas, "discard", False) or self._save_canvas(canvas)
-        view.close_page_finish(tab, saved)  # keep the tab if it couldn't be saved
 
         def go_home_if_empty():
             if self.tab_view.get_n_pages() == 0 and self.in_editor():
                 self.show_home()
             return GLib.SOURCE_REMOVE
 
-        GLib.idle_add(go_home_if_empty)
+        def finish(close):
+            view.close_page_finish(tab, close)
+            if close:
+                GLib.idle_add(go_home_if_empty)
+
+        if getattr(canvas, "discard", False):
+            finish(True)
+            return True
+        self._save_canvas(canvas)
+        if not canvas.document.unsaved:
+            finish(True)
+        else:
+            self._ask_to_save(canvas, lambda: finish(True), lambda: finish(True), lambda: finish(False))
         return True
+
+    def _ask_to_save(self, canvas, saved, discard, cancel):
+        """Save / Discard / Cancel for a canvas with changes not in a file."""
+        body = ("Its latest changes couldn't be written to the file. Save a copy somewhere else?"
+                if canvas.document.path else "It hasn't been saved to a file. Discarding loses it.")
+        dialog = Adw.AlertDialog(heading=f"Save “{canvas.page.title}”?", body=body)
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("discard", "Discard")
+        dialog.add_response("save", "Save As…")
+        dialog.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("save")
+        dialog.set_close_response("cancel")
+
+        def on_response(_dialog, response):
+            if response == "save":
+                self._save_as_dialog(canvas, saved, cancel)
+            elif response == "discard":
+                discard()
+            else:
+                cancel()
+
+        dialog.connect("response", on_response)
+        dialog.present(self)
+
+    # ----- saving -------------------------------------------------------------
+
+    def _toast(self, message):
+        self.toasts.add_toast(Adw.Toast(title=message, use_markup=False))
+
+    def save_current(self, choose=False):
+        """Ctrl+S / Save As."""
+        canvas = self.current_canvas()
+        if canvas is None:
+            return
+        canvas.cancel_gesture()
+        if not choose and canvas.document.path and self._save_canvas(canvas):
+            self.toasts.add_toast(Adw.Toast(title=f"Saved {canvas.page.title}", use_markup=False, timeout=2))
+        else:
+            self._save_as_dialog(canvas)
+
+    def _slate_filters(self):
+        slate_filter = Gtk.FileFilter(name="Slate Files")
+        slate_filter.add_suffix("slate")
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(slate_filter)
+        return store, slate_filter
+
+    def _initial_folder(self, dialog):
+        if self.recent.folder and os.path.isdir(self.recent.folder):
+            dialog.set_initial_folder(Gio.File.new_for_path(self.recent.folder))
+
+    def _choose_save_path(self, title, name, chosen, cancelled=None):
+        store, default = self._slate_filters()
+        dialog = Gtk.FileDialog(title=title, modal=True, filters=store, default_filter=default,
+                                initial_name=f"{safe_name(name)}.slate")
+        self._initial_folder(dialog)
+
+        def done(dlg, result):
+            try:
+                path = dlg.save_finish(result).get_path()
+            except GLib.Error:
+                path = None
+            if path is None:
+                if cancelled:
+                    cancelled()
+                return
+            chosen(path if path.lower().endswith(".slate") else path + ".slate")
+
+        dialog.save(self, None, done)
+
+    def _save_as_dialog(self, canvas, saved=None, cancelled=None):
+        def chosen(path):
+            if self.save_to(canvas, path):
+                if saved:
+                    saved()
+            elif cancelled:
+                cancelled()
+
+        self._choose_save_path("Save Page", canvas.page.title, chosen, cancelled)
+
+    def save_to(self, canvas, path):
+        """Save a canvas to `path`, which it uses from now on."""
+        other = self._tab_for(path)
+        if other is not None and other.get_child() is not canvas:
+            self._toast("That file is open in another tab. Choose a different name.")
+            return False
+        canvas.cancel_gesture()
+        try:
+            canvas.document.save_as(path, canvas.overrides_for_save())
+        except OSError as exc:
+            self._toast(f"Could not save: {exc.strerror or exc}")
+            return False
+        canvas.warning = None
+        self.recent.add(canvas.document.path)
+        self._update_tabs()
+        self._update_title()
+        return True
+
+    def _save_canvas(self, canvas):
+        """Update the canvas's file, if it has one. False if that failed."""
+        try:
+            if canvas.document.save(canvas.overrides_for_save()):
+                self._update_tabs()
+        except ChangedOnDisk:
+            self._warn_once(canvas, f"“{canvas.page.title}” was changed or moved outside Slate. "
+                                    "Not overwriting it. Use Save As (Ctrl+Shift+S).")
+            return False
+        except OSError as exc:
+            self._warn_once(canvas, f"Could not save “{canvas.page.title}”: {exc.strerror or exc}")
+            return False
+        canvas.warning = None
+        return True
+
+    def _warn_once(self, canvas, message):
+        if getattr(canvas, "warning", None) != message:
+            canvas.warning = message
+            self._toast(message)
+
+    def flush(self, finish_input=False):
+        """Update every file now. Returns False if any could not be written."""
+        if self._autosave_source is not None:
+            GLib.source_remove(self._autosave_source)
+            self._autosave_source = None
+        ok = True
+        for tab in self._tabs():
+            canvas = tab.get_child()
+            if finish_input:
+                canvas.cancel_gesture()
+            ok = self._save_canvas(canvas) and ok
+        return ok
+
+    def _schedule_autosave(self):
+        if self._autosave_source is None:
+            self._autosave_source = GLib.timeout_add(AUTOSAVE_DELAY_MS, self._autosave)
+
+    def _autosave(self):
+        if any(tab.get_child().is_busy() for tab in self._tabs()):
+            return GLib.SOURCE_CONTINUE  # don't stall a stroke; try again shortly
+        self._autosave_source = None
+        self.flush()
+        return GLib.SOURCE_REMOVE
+
+    # ----- rename, remove, delete ----------------------------------------------
 
     def _ask_name(self, current, apply, heading="Rename Page"):
         entry = Gtk.Entry(text=current, activates_default=True)
@@ -479,48 +673,61 @@ class SlateWindow(Adw.ApplicationWindow):
         entry.grab_focus()
         entry.select_region(0, -1)
 
+    def rename_file(self, path, name):
+        """Rename a file on disk (never over another one). Returns success."""
+        target = os.path.join(os.path.dirname(path), f"{safe_name(name)}.slate")
+        tab = self._tab_for(path)
+        if tab is not None and not self._save_canvas(tab.get_child()):
+            return False
+        try:
+            if os.path.exists(target):
+                raise FileExistsError(17, "a file with that name already exists")
+            os.rename(path, target)
+        except OSError as exc:
+            self._toast(f"Could not rename: {exc.strerror or exc}")
+            return False
+        self.recent.rename(path, target)
+        if tab is not None:
+            canvas = tab.get_child()
+            canvas.document.moved_to(target)
+            canvas.page.title = title_for(target)
+            self._save_canvas(canvas)
+            self._update_tabs()
+            self._update_title()
+        return True
+
     def _rename_tab(self, tab, name):
         canvas = tab.get_child()
-        tab.set_title(name)
-        canvas.page.title = name
+        if canvas.document.path:
+            self.rename_file(canvas.document.path, name)
+            return
+        canvas.page.title = name  # the suggested file name when it is saved
         canvas.document.renamed = True
-        self._save_canvas(canvas)
+        self._update_tabs()
         self._update_title()
 
     def _rename_dialog(self, tab):
         if tab is not None:
-            self._ask_name(tab.get_title(), lambda name: self._rename_tab(tab, name))
+            self._ask_name(tab.get_child().page.title, lambda name: self._rename_tab(tab, name))
 
-    def _rename_canvas(self, canvas_id):
-        """Rename from the home view, whether or not the canvas is open."""
-        tab = self._tab_for(canvas_id)
-        if tab is not None:
-            current = tab.get_title()
-        else:
-            try:
-                entry = self.library.load(canvas_id)
-            except (OSError, ValueError) as exc:
-                self._toast(f"Could not rename: {exc}")
-                return
-            current = entry.page.title
-
+    def _rename_file(self, path):
+        """Rename from the home view."""
         def apply(name):
-            if tab is not None:
-                self._rename_tab(tab, name)
-            else:
-                entry.page.title = name
-                try:
-                    self.library.save(canvas_id, entry.page)
-                except OSError as exc:
-                    self._toast(f"Could not rename: {exc}")
-            self.show_home()
+            self.rename_file(path, name)
+            self._refresh_home()
 
-        self._ask_name(current, apply)
+        self._ask_name(title_for(path), apply)
 
-    def _delete_canvases(self, canvas_ids):
-        count = len(canvas_ids)
-        what = "this canvas" if count == 1 else f"{count} canvases"
-        dialog = Adw.AlertDialog(heading=f"Delete {what}?", body="Deleted canvases are moved to the trash.")
+    def forget_files(self, paths):
+        """Take files off Home without touching them."""
+        for path in paths:
+            self.recent.remove(path)
+        self.select_button.set_active(False)
+        self._refresh_home()
+
+    def _delete_files(self, paths):
+        what = f"“{title_for(paths[0])}”" if len(paths) == 1 else f"{len(paths)} files"
+        dialog = Adw.AlertDialog(heading=f"Delete {what}?", body="Deleted files are moved to the trash.")
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("delete", "Delete")
         dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
@@ -529,61 +736,51 @@ class SlateWindow(Adw.ApplicationWindow):
 
         def on_response(_dialog, response):
             if response == "delete":
-                self.delete_now(canvas_ids)
+                self.delete_now(paths)
 
         dialog.connect("response", on_response)
         dialog.present(self)
 
-    def delete_now(self, canvas_ids):
-        for canvas_id in canvas_ids:
-            tab = self._tab_for(canvas_id)
-            if tab is not None:
-                tab.get_child().discard = True  # don't save it back on close
-                self.tab_view.close_page(tab)
+    def delete_now(self, paths):
+        for path in paths:
+            tab = self._tab_for(path)
             try:
-                try:
-                    Gio.File.new_for_path(self.library.path(canvas_id)).trash(None)
-                except GLib.Error:
-                    self.library.set_aside(canvas_id)  # no trash on this filesystem
-            except OSError as exc:
-                self._toast(f"Could not delete: {exc}")
+                Gio.File.new_for_path(path).trash(None)
+            except GLib.Error as exc:
+                self._toast(f"Could not move {os.path.basename(path)} to the trash: {exc.message}")
+                continue
+            self.recent.remove(path)
+            if tab is not None:
+                tab.get_child().discard = True  # don't write it back
+                self.tab_view.close_page(tab)
         self.select_button.set_active(False)
         self.show_home()
 
-    # ----- autosave -----------------------------------------------------------
+    # ----- canvases from the earlier version ------------------------------------
 
-    def _toast(self, message):
-        self.toasts.add_toast(Adw.Toast(title=message))
+    def _migrate_dialog(self):
+        dialog = Gtk.FileDialog(title="Folder for Your Pages", modal=True)
+        self._initial_folder(dialog)
 
-    def _save_canvas(self, canvas):
-        try:
-            canvas.document.save(self.library, canvas.overrides_for_save())
-        except OSError as exc:
-            self._toast(f"Could not save “{canvas.page.title}”: {exc.strerror or exc}")
-            return False
-        return True
+        def done(dlg, result):
+            try:
+                folder = dlg.select_folder_finish(result).get_path()
+            except GLib.Error:
+                return
+            if folder:
+                self.migrate_to(folder)
 
-    def flush(self, finish_input=False):
-        """Save every open canvas now. Returns False if any could not be saved."""
-        if self._autosave_source is not None:
-            GLib.source_remove(self._autosave_source)
-            self._autosave_source = None
-        ok = True
-        for tab in self._tabs():
-            canvas = tab.get_child()
-            if finish_input:
-                canvas.cancel_gesture()
-            ok = self._save_canvas(canvas) and ok
-        return ok
+        dialog.select_folder(self, None, done)
 
-    def _schedule_autosave(self):
-        if self._autosave_source is None:
-            self._autosave_source = GLib.timeout_add(AUTOSAVE_DELAY_MS, self._autosave)
-
-    def _autosave(self):
-        self._autosave_source = None
-        self.flush()
-        return GLib.SOURCE_REMOVE
+    def migrate_to(self, folder):
+        done, failed = self.old_library.migrate(folder)
+        for path in done:
+            self.recent.add(path)
+        message = f"Saved {len(done)} to {os.path.basename(folder) or folder}"
+        if failed:
+            message += f". {failed} could not be converted and were left where they are"
+        self._toast(message)
+        self._refresh_home()
 
     # ----- layers -------------------------------------------------------------
 
@@ -663,6 +860,7 @@ class SlateWindow(Adw.ApplicationWindow):
 
     def _on_canvas_changed(self):
         self._schedule_autosave()
+        self._update_tabs()
         self._update_history_actions()
 
     def _update_history_actions(self):
@@ -805,20 +1003,22 @@ class SlateWindow(Adw.ApplicationWindow):
             ok, point = self.stack.compute_point(canvas, Graphene.Point().init(x, y))
             if ok:
                 at = canvas.screen_to_world(point.x, point.y)
+        notebooks = []
         if isinstance(value, Gdk.Texture):
-            files = [("picture", value.save_to_png_bytes().get_data())]
+            media = [("picture", value.save_to_png_bytes().get_data())]
         else:
-            files = self._read_files(value.get_files())
-        notebooks = [f for f in files if f[0].lower().endswith(".slate")]
-        for name, data in notebooks:
-            self._import_notebook(name, data)
-        media = [f for f in files if f not in notebooks]
+            dropped = value.get_files()
+            notebooks = [f.get_path() for f in dropped
+                         if f.get_path() and f.get_basename().lower().endswith(".slate")]
+            media = self._read_files([f for f in dropped if f.get_path() not in notebooks])
         if media:
             if canvas is None:  # dropped on Home
                 self.new_page()
                 canvas = self.current_canvas()
             self.insert_media(media, canvas, at)
-        return bool(files)
+        if notebooks:
+            self.open_paths(notebooks)
+        return bool(media or notebooks)
 
     def insert_media(self, files, canvas, at=None):
         """Add pictures and PDFs to a canvas, side by side starting at `at`.
@@ -951,49 +1151,26 @@ class SlateWindow(Adw.ApplicationWindow):
 
     # ----- file I/O -----------------------------------------------------------
 
-    def _file_filters(self):
-        slate_filter = Gtk.FileFilter(name="Slate Notebooks")
-        slate_filter.add_pattern("*.slate")
-        any_filter = Gtk.FileFilter(name="All Files")
-        any_filter.add_pattern("*")
-        store = Gio.ListStore.new(Gtk.FileFilter)
-        store.append(slate_filter)
-        store.append(any_filter)
-        return store, slate_filter
-
     def export_dialog(self):
-        """Write the open tabs to a .slate file of the user's choosing."""
+        """Save every open tab together in one file, to share."""
         if not self.tab_view.get_n_pages():
-            self._toast("Open the canvases you want to export first")
+            self._toast("Open the pages you want to include first")
             return
-        store, default = self._file_filters()
-        dialog = Gtk.FileDialog(title="Export Open Tabs", modal=True, filters=store, default_filter=default)
-        dialog.set_initial_name(self.file.get_basename() if self.file else "Notebook.slate")
+        self._choose_save_path("Save All Tabs as One File", "Notebook", self.export)
 
-        def done(dlg, result):
-            try:
-                gfile = dlg.save_finish(result)
-            except GLib.Error:
-                return  # cancelled
-            path = gfile.get_path()
-            if path and not path.endswith(".slate"):
-                gfile = Gio.File.new_for_path(path + ".slate")
-            self.export(gfile)
-
-        dialog.save(self, None, done)
-
-    def export(self, gfile):
+    def export(self, path):
+        if self._tab_for(path) is not None:
+            self._toast("That file is open in a tab. Choose a different name.")
+            return False
         self.flush(finish_input=True)
         selected = self.tab_view.get_selected_page()
         index = self.tab_view.get_page_position(selected) if selected else 0
-        data = serialize_notebook(self.all_pages(), index)
         try:
-            gfile.replace_contents(data, None, False, Gio.FileCreateFlags.REPLACE_DESTINATION, None)
-        except GLib.Error as exc:
-            self._toast(f"Could not export: {exc.message}")
+            write_atomic(path, serialize_notebook(self.all_pages(), index))
+        except OSError as exc:
+            self._toast(f"Could not save: {exc.strerror or exc}")
             return False
-        self.file = gfile
-        self.toasts.add_toast(Adw.Toast(title=f"Exported {gfile.get_basename()}", timeout=2))
+        self.toasts.add_toast(Adw.Toast(title=f"Saved {os.path.basename(path)}", use_markup=False, timeout=2))
         return True
 
     def _export_image_dialog(self, kind, all_tabs=False):
@@ -1035,13 +1212,14 @@ class SlateWindow(Adw.ApplicationWindow):
         self.toasts.add_toast(Adw.Toast(title=f"Exported {gfile.get_basename()}", use_markup=False, timeout=3))
         return True
 
-    def import_dialog(self):
-        store, default = self._file_filters()
-        both = Gtk.FileFilter(name="Notebooks, PDFs and Pictures")
+    def open_dialog(self):
+        store, default = self._slate_filters()
+        both = Gtk.FileFilter(name="Slate Files, PDFs and Pictures")
         for suffix in ("slate", "pdf", "png", "jpg", "jpeg", "webp", "gif"):
             both.add_suffix(suffix)
         store.insert(0, both)
-        dialog = Gtk.FileDialog(title="Import", modal=True, filters=store, default_filter=both)
+        dialog = Gtk.FileDialog(title="Open", modal=True, filters=store, default_filter=both)
+        self._initial_folder(dialog)
 
         def done(dlg, result):
             try:
@@ -1053,55 +1231,37 @@ class SlateWindow(Adw.ApplicationWindow):
         dialog.open(self, None, done)
 
     def load(self, gfile):
-        """Open a file: notebooks become new canvases; PDFs and pictures are
-        added to the current page (or a new one from Home)."""
+        """Open a .slate file, or add a PDF or picture to the current page."""
+        if gfile.get_basename().lower().endswith(".slate"):
+            if gfile.get_path() is None:
+                self._toast("Only files on this computer can be opened")
+                return False
+            return self.open_paths([gfile.get_path()])
         files = self._read_files([gfile])
         if not files:
             return False
-        name, data = files[0]
-        if data[:5] != b"%PDF-" and name.lower().endswith(".slate"):
-            return self._import_notebook(name, data)
         if self.current_canvas() is None:
             self.new_page()
         return self.insert_media(files, self.current_canvas())
 
-    def _import_notebook(self, name, data):
-        """Add a .slate file's pages to the library and open them in tabs."""
-        try:
-            pages, selected = deserialize_notebook(data)
-        except ValueError as exc:
-            self._toast(f"Could not open {name}: {exc}")
-            return False
-
-        tabs = []
-        for page in pages:
-            tab = self.add_page(page, select=False)
-            try:
-                tab.get_child().document.save(self.library, force=True)
-            except OSError as exc:
-                self._toast(f"Could not save “{page.title}”: {exc.strerror or exc}")
-            tabs.append(tab)
-        self.tab_view.set_selected_page(tabs[selected])
-        self._set_view("editor")
-        return True
-
     def _on_close_request(self, _window):
-        if self._close_confirmed or self.flush(finish_input=True):
+        if self._close_confirmed:
             return False
-        dialog = Adw.AlertDialog(heading="Quit Without Saving?",
-                                 body="Some canvases could not be saved. Quitting will lose those changes.")
-        dialog.add_response("cancel", "Cancel")
-        dialog.add_response("quit", "Quit Anyway")
-        dialog.set_response_appearance("quit", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.set_close_response("cancel")
+        self.flush(finish_input=True)
+        pending = [t for t in self._tabs() if t.get_child().document.unsaved]
+        if not pending:
+            return False
+        tab = pending[0]  # ask about one at a time; Cancel stops quitting
+        self.tab_view.set_selected_page(tab)
+        self._set_view("editor")
+        canvas = tab.get_child()
 
-        def on_response(_dialog, response):
-            if response == "quit":
-                self._close_confirmed = True
-                self.close()
+        def discard():
+            canvas.discard = True
+            self.tab_view.close_page(tab)
+            self.close()
 
-        dialog.connect("response", on_response)
-        dialog.present(self)
+        self._ask_to_save(canvas, saved=self.close, discard=discard, cancel=lambda: None)
         return True
 
     def _show_about(self):

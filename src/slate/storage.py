@@ -1,7 +1,7 @@
 """Reading and writing .slate notebooks (JSON). No GTK imports.
 
-Version 4 adds images, embedded as base64 or, in the library, referring to
-an asset file by hash (pass an images.Assets as `assets`).
+Version 4 adds images, embedded as base64. (Earlier builds kept them in a
+separate folder; pass an images.Assets as `assets` to read those.)
 
 Version 3 stores each page as a list of "layers" (bottom first), each with
 a name, visibility and "items". Version 2 ("items" on the page) and version
@@ -33,7 +33,7 @@ def _color_from(data):
     return tuple(min(1.0, max(0.0, float(c))) for c in color)
 
 
-def _image_to_dict(item, assets):
+def _image_to_dict(item):
     entry = {
         "type": "image",
         "at": [_r(item.x), _r(item.y)],
@@ -42,11 +42,7 @@ def _image_to_dict(item, assets):
         "paper": item.paper,
     }
     try:
-        if assets is not None:
-            assets.put(item.source)
-            entry["asset"] = item.source.digest
-        else:
-            entry["data"] = base64.b64encode(item.source.data()).decode("ascii")
+        entry["data"] = item.source.encoded()
     except FileNotFoundError:
         entry["asset"] = item.source.digest  # missing: keep the reference, don't drop the item
     return entry
@@ -64,9 +60,9 @@ def _image_from_dict(data, assets):
                      int(_positive(ph)), bool(data.get("paper")))
 
 
-def item_to_dict(item, assets=None):
+def item_to_dict(item):
     if isinstance(item, ImageItem):
-        return _image_to_dict(item, assets)
+        return _image_to_dict(item)
     if isinstance(item, Stroke):
         return {
             "type": "stroke",
@@ -145,7 +141,7 @@ def item_from_dict(data, assets=None):
     raise ValueError(f"unknown item type {kind!r}")
 
 
-def page_to_dict(page, overrides=None, assets=None):
+def page_to_dict(page, overrides=None):
     """`overrides` maps a Layer to the item list to write instead of its own."""
     overrides = overrides or {}
     return {
@@ -156,7 +152,7 @@ def page_to_dict(page, overrides=None, assets=None):
             {
                 "name": layer.name,
                 "visible": layer.visible,
-                "items": [item_to_dict(item, assets) for item in overrides.get(layer, layer.items)],
+                "items": [item_to_dict(item) for item in overrides.get(layer, layer.items)],
             }
             for layer in page.layers
         ],
@@ -192,12 +188,12 @@ def page_from_dict(data, fallback_title, assets=None):
                 layers=layers, active=active if isinstance(active, int) else 0)
 
 
-def serialize_notebook(pages, selected_index=0):
+def serialize_notebook(pages, selected_index=0, overrides=None):
     doc = {
         "format": FILE_FORMAT,
         "version": FILE_VERSION,
         "selected": selected_index,
-        "pages": [page_to_dict(p) for p in pages],
+        "pages": [page_to_dict(p, overrides) for p in pages],
     }
     return json.dumps(doc, separators=(",", ":")).encode("utf-8")
 

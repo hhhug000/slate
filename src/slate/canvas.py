@@ -410,6 +410,10 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self._pan_origin = None
         self.update_cursor()
 
+    def is_busy(self):
+        """A stroke, drag or erase is in progress."""
+        return self._owner is not None
+
     def cancel_gesture(self):
         """Commit any in-progress gesture or text (before undo, save, page switch)."""
         if self._owner is not None:
