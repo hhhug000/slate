@@ -11,8 +11,8 @@ import os
 import stat
 import tempfile
 
-from slate.images import Assets
-from slate.storage import deserialize_notebook, serialize_notebook
+from slate.core.images import Assets
+from slate.core.storage import deserialize_notebook, serialize_notebook
 
 MAX_RECENT = 60
 

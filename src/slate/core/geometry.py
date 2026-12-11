@@ -1,6 +1,7 @@
 """Geometry for selecting, moving and resizing items. No GTK imports."""
 
-from slate.model import ImageItem, Line, Shape, Stroke, TextItem, item_hit
+from slate.core.erasing import item_hit
+from slate.core.model import ImageItem, Line, Shape, Stroke, TextItem
 
 
 def bounds(items):

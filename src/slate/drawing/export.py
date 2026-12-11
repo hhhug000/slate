@@ -5,9 +5,9 @@ import io
 import cairo
 
 from slate.constants import BACKGROUND
-from slate.model import ImageItem
-from slate.render import draw_item
-from slate.selection import bounds
+from slate.core.model import ImageItem
+from slate.drawing.render import draw_item
+from slate.core.geometry import bounds
 
 MARGIN = 32.0  # world units of paper around the content
 PNG_SCALE = 2.0  # pixels per world unit

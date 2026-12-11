@@ -5,8 +5,9 @@ import sys
 
 from gi.repository import Adw, Gdk, Gio, Gtk
 
-from slate import stylus
-from slate.constants import APP_ID, CSS
+from slate.pen import stylus
+from slate.constants import APP_ID
+from slate.widgets.style import CSS
 from slate.window import SlateWindow
 
 
@@ -66,7 +67,7 @@ class SlateApp(Adw.Application):
         # One window only, so two windows never auto-save the same file.
         window = self.get_active_window() or SlateWindow(self)
         for gfile in files:
-            window.load(gfile)
+            window.importer.load(gfile)
         window.present()
 
 

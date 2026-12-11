@@ -1,6 +1,8 @@
 import unittest
 
-from slate.model import Page, Stroke, erase_from_stroke, stroke_hit
+from slate.core.erasing import erase_from_stroke, stroke_hit
+from slate.core.model import Stroke
+from slate.core.page import Page
 
 
 class StrokeTests(unittest.TestCase):
@@ -32,7 +34,7 @@ class HistoryTests(unittest.TestCase):
         b = Stroke((0, 0, 0, 1), [(5, 5, 1)])
         p.add_item(a)
         p.add_item(b)
-        p.push(("erase", [(p.remove_item(a), a)]))
+        p.record_removals([(p.remove_item(a), a)])
         self.assertEqual(p.items, [b])
         p.undo()
         self.assertEqual(p.items, [a, b])
@@ -84,7 +86,7 @@ class PixelEraseTests(unittest.TestCase):
         p.add_item(a)
         before = list(p.items)
         p.replace_item(0, erase_from_stroke(a, [(50, 0)], 5))
-        p.push(("replace", before, list(p.items)))
+        p.record_replacement(before)
         self.assertEqual(len(p.items), 2)
         p.undo()
         self.assertEqual(p.items, [a])

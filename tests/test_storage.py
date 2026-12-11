@@ -1,7 +1,8 @@
 import unittest
 
-from slate.model import Page, Stroke
-from slate.storage import deserialize_notebook, serialize_notebook
+from slate.core.model import Stroke
+from slate.core.page import Page
+from slate.core.storage import deserialize_notebook, serialize_notebook
 
 
 class StorageTests(unittest.TestCase):

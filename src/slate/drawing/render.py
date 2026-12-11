@@ -6,8 +6,8 @@ import cairo
 from gi.repository import Pango, PangoCairo
 
 from slate.constants import GRID_DOT, GRID_MIN_PX, GRID_WORLD_SPACING, HIGHLIGHT_MAX_ALPHA, WIDTH_TOLERANCE
-from slate.media import surfaces
-from slate.model import ImageItem, Line, Shape, Stroke, TextItem
+from slate.drawing.media import surfaces
+from slate.core.model import ImageItem, Line, Shape, Stroke, TextItem
 
 TEXT_FONT = "Sans"
 TINT_ALPHA = 0.22  # fill opacity for "tint" shapes

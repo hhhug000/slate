@@ -6,8 +6,8 @@ import time
 from gi.repository import Adw, Gtk, Pango
 
 from slate.constants import BACKGROUND
-from slate.files import title_for
-from slate.render import draw_item
+from slate.core.files import title_for
+from slate.drawing.render import draw_item
 
 THUMB_WIDTH, THUMB_HEIGHT = 240, 150
 
@@ -47,10 +47,11 @@ class HomeView(Gtk.Box):
     the ticked files. Files are identified by their path.
     """
 
-    def __init__(self, on_new, on_browse, on_open, on_rename, on_delete, on_forget, on_migrate):
+    def __init__(self, actions):
+        """`actions` provides new(), browse(), open(paths), rename(path),
+        delete(paths), forget(paths) and migrate()."""
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
-        self.on_new, self.on_browse, self.on_open = on_new, on_browse, on_open
-        self.on_rename, self.on_delete, self.on_forget = on_rename, on_delete, on_forget
+        self.actions = actions
         self.selecting = False
         self.selected = []  # paths in the order they were ticked
         self.cards = {}  # path -> (button, check icon)
@@ -58,7 +59,7 @@ class HomeView(Gtk.Box):
 
         # Shown while canvases from an earlier version still need a home.
         self.banner = Adw.Banner(button_label="Choose Folder…")
-        self.banner.connect("button-clicked", lambda _b: on_migrate())
+        self.banner.connect("button-clicked", lambda _b: actions.migrate())
         self.append(self.banner)
         self._entries = []
         self._open_ids = set()
@@ -75,13 +76,13 @@ class HomeView(Gtk.Box):
         self.count = Gtk.Label()
         self.bar.pack_start(self.count)
         self.open_button = Gtk.Button(label="Open", css_classes=["suggested-action"])
-        self.open_button.connect("clicked", lambda _b: self.on_open(list(self.selected)))
+        self.open_button.connect("clicked", lambda _b: self.actions.open(list(self.selected)))
         self.rename_button = Gtk.Button(label="Rename…")
-        self.rename_button.connect("clicked", lambda _b: self.on_rename(self.selected[0]))
+        self.rename_button.connect("clicked", lambda _b: self.actions.rename(self.selected[0]))
         self.forget_button = Gtk.Button(label="Remove from Home")
-        self.forget_button.connect("clicked", lambda _b: self.on_forget(list(self.selected)))
+        self.forget_button.connect("clicked", lambda _b: self.actions.forget(list(self.selected)))
         self.delete_button = Gtk.Button(label="Delete…", css_classes=["destructive-action"])
-        self.delete_button.connect("clicked", lambda _b: self.on_delete(list(self.selected)))
+        self.delete_button.connect("clicked", lambda _b: self.actions.delete(list(self.selected)))
         for button in (self.open_button, self.rename_button, self.forget_button, self.delete_button):
             self.bar.pack_end(button)
         self.append(self.bar)
@@ -116,7 +117,7 @@ class HomeView(Gtk.Box):
         plus = Gtk.Image(icon_name="list-add-symbolic", pixel_size=48,
                          width_request=THUMB_WIDTH, height_request=THUMB_HEIGHT)
         card = self._frame(plus, "New Page", "Blank canvas")
-        card.connect("clicked", lambda _b: self.on_new())
+        card.connect("clicked", lambda _b: self.actions.new())
         self.new_card = card
         return card
 
@@ -124,7 +125,7 @@ class HomeView(Gtk.Box):
         folder = Gtk.Image(icon_name="folder-open-symbolic", pixel_size=48,
                            width_request=THUMB_WIDTH, height_request=THUMB_HEIGHT)
         card = self._frame(folder, "Open File…", "Anywhere on your computer")
-        card.connect("clicked", lambda _b: self.on_browse())
+        card.connect("clicked", lambda _b: self.actions.browse())
         return card
 
     def _card(self, entry):
@@ -157,10 +158,10 @@ class HomeView(Gtk.Box):
         popover = Gtk.Popover(css_classes=["menu"])
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         for label, action in (
-            ("Open", lambda: self.on_open([canvas_id])),
-            ("Rename…", lambda: self.on_rename(canvas_id)),
-            ("Remove from Home", lambda: self.on_forget([canvas_id])),
-            ("Delete File…", lambda: self.on_delete([canvas_id])),
+            ("Open", lambda: self.actions.open([canvas_id])),
+            ("Rename…", lambda: self.actions.rename(canvas_id)),
+            ("Remove from Home", lambda: self.actions.forget([canvas_id])),
+            ("Delete File…", lambda: self.actions.delete([canvas_id])),
         ):
             item = Gtk.Button(child=Gtk.Label(label=label, xalign=0), css_classes=["flat"])
 
@@ -178,7 +179,7 @@ class HomeView(Gtk.Box):
 
     def _on_card(self, canvas_id):
         if not self.selecting:
-            self.on_open([canvas_id])
+            self.actions.open([canvas_id])
             return
         if canvas_id in self.selected:
             self.selected.remove(canvas_id)

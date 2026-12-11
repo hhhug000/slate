@@ -1,8 +1,9 @@
 import unittest
 
-from slate.export import NothingToExport, pdf_bytes, png_bytes
-from slate.model import Line, Page, Shape, Stroke, TextItem
-from slate.selection import items_in_lasso, topmost_at, transform_item
+from slate.drawing.export import NothingToExport, pdf_bytes, png_bytes
+from slate.core.model import Line, Shape, Stroke, TextItem
+from slate.core.page import Page
+from slate.core.geometry import items_in_lasso, topmost_at, transform_item
 
 BLACK = (0, 0, 0, 1)
 SQUARE = [(0, 0), (100, 0), (100, 100), (0, 100)]

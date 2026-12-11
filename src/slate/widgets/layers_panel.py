@@ -8,16 +8,17 @@ from gi.repository import Gtk, Pango
 
 
 class LayersPanel(Gtk.Box):
-    """Rows are listed top layer first. `handlers` maps "select", "toggle",
-    "add", "up", "down", "rename" and "delete" to callables; "select" and
-    "toggle" receive the layer, the rest act on the selected one.
+    """Rows are listed top layer first.
+
+    `actions` provides select(layer) and toggle(layer), plus add(), move_up(),
+    move_down(), rename() and delete() which act on the selected layer.
     """
 
-    def __init__(self, handlers):
+    def __init__(self, actions):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6, halign=Gtk.Align.END,
                          valign=Gtk.Align.START, margin_top=12, margin_end=12,
                          css_classes=["floating-toolbar", "layers-panel"], visible=False)
-        self.handlers = handlers
+        self.actions = actions
         self.rows = []  # (layer, eye button, name button), top layer first
 
         self.append(Gtk.Label(label="Layers", xalign=0, css_classes=["heading"], margin_start=6))
@@ -35,7 +36,8 @@ class LayersPanel(Gtk.Box):
             ("delete", "user-trash-symbolic", "Delete layer"),
         ):
             button = Gtk.Button(icon_name=icon, tooltip_text=tip, focus_on_click=False, css_classes=["flat"])
-            button.connect("clicked", lambda _b, k=key: self.handlers[k]())
+            run = {"up": actions.move_up, "down": actions.move_down}.get(key) or getattr(actions, key)
+            button.connect("clicked", lambda _b, run=run: run())
             self.buttons[key] = button
             bar.append(button)
         self.append(bar)
@@ -52,12 +54,12 @@ class LayersPanel(Gtk.Box):
                 tooltip_text="Hide layer" if layer.visible else "Show layer",
                 focus_on_click=False, css_classes=["flat"],
             )
-            eye.connect("clicked", lambda _b, target=layer: self.handlers["toggle"](target))
+            eye.connect("clicked", lambda _b, target=layer: self.actions.toggle(target))
             label = Gtk.Label(label=layer.name, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=18)
             if not layer.visible:
                 label.add_css_class("dim-label")
             name = Gtk.Button(child=label, hexpand=True, focus_on_click=False, css_classes=["flat"])
-            name.connect("clicked", lambda _b, target=layer: self.handlers["select"](target))
+            name.connect("clicked", lambda _b, target=layer: self.actions.select(target))
             row = Gtk.Box(spacing=2, css_classes=["layer-row"])
             if layer is page.layer:
                 row.add_css_class("selected-layer")

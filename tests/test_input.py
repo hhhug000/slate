@@ -1,9 +1,8 @@
 import unittest
 from types import SimpleNamespace
 
+from slate.pen import stylus  # first: importing slate selects the GTK version
 from gi.repository import Gdk
-
-from slate import stylus
 from slate.constants import DEFAULT_PRESSURE
 
 

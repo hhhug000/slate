@@ -2,7 +2,7 @@ import math
 import random
 import unittest
 
-from slate.snapping import recognize
+from slate.core.snapping import recognize
 
 
 def rough(vertices, jitter=3.0, step=6.0, seed=1):

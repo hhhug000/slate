@@ -16,8 +16,7 @@ Canvases are skipped: they run their own pressure-tip fallback.
 
 from gi.repository import Adw, Gdk, GLib, Graphene, Gtk
 
-from slate import stylus
-from slate.canvas import InfiniteCanvas
+from slate.pen import stylus
 from slate.constants import TIP_OFF_PRESSURE, TIP_ON_PRESSURE
 
 REAL_CLICK_GRACE_MS = 80
@@ -118,7 +117,7 @@ class PenClickBridge:
         # Pass 1: well-known targets, nearest first. A Gtk.Button wins over
         # activatable children inside it (e.g. the row shown in a DropDown).
         for widget in chain:
-            if isinstance(widget, InfiniteCanvas):
+            if getattr(widget, "handles_pen", False):  # the canvas has its own fallback
                 return False
             if isinstance(widget, Gtk.Editable):
                 widget.grab_focus()

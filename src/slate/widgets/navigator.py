@@ -4,7 +4,7 @@ import cairo
 from gi.repository import GLib, Gtk
 
 from slate.constants import BACKGROUND
-from slate.render import draw_item
+from slate.drawing.render import draw_item
 
 MAP_WIDTH, MAP_HEIGHT = 200, 130
 MAP_PADDING = 8.0

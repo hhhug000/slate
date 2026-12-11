@@ -12,8 +12,9 @@ import base64
 import json
 
 from slate.constants import FILE_FORMAT, FILE_VERSION, MAX_SCALE, MIN_SCALE
-from slate.images import ImageSource
-from slate.model import FILL_MODES, SHAPE_KINDS, ImageItem, Layer, Line, Page, Shape, Stroke, TextItem
+from slate.core.images import ImageSource
+from slate.core.model import FILL_MODES, SHAPE_KINDS, ImageItem, Line, Shape, Stroke, TextItem
+from slate.core.page import Layer, Page
 
 
 def _r(value, digits=2):

@@ -1,7 +1,9 @@
 import unittest
 
-from slate.model import Line, Page, Shape, TextItem, erase_item, item_hit
-from slate.storage import deserialize_notebook, serialize_notebook
+from slate.core.erasing import erase_item, item_hit
+from slate.core.model import Line, Shape, TextItem
+from slate.core.page import Page
+from slate.core.storage import deserialize_notebook, serialize_notebook
 
 BLACK = (0, 0, 0, 1)
 

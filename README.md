@@ -21,8 +21,6 @@ pipx install --system-site-packages .    # or: pip install --user .
 slate
 ```
 
-Run the tests with `python3 -m unittest discover -s tests -t .`
-
 ## Tablet troubleshooting
 
 Start with `./run.py --debug-input` and draw a short line.
@@ -71,6 +69,7 @@ Add pictures and PDFs to the current page by dragging them in, pasting them (Ctr
 They go on the selected layer. Erasers don't touch them; remove one by selecting it and pressing Delete.
 
 Each PDF page is a separate item. With the Select tool, tap a page to select it, then drag to move it.
+Only things on the selected layer can be picked.
 Dragging across a page that isn't selected draws a selection loop, so you can circle writing on it.
 Moving a page leaves the writing behind unless you select both.
 Exporting as PDF gives one page per PDF page, unless you wrote outside them.
@@ -120,29 +119,14 @@ Undo brings back a deleted layer.
 | Zoom buttons and minimap | Bottom right. Click the percentage for 100%; click or drag the minimap to move around |
 | Open / save / save as | Ctrl+O / Ctrl+S / Ctrl+Shift+S |
 
-## Code layout
+## Development
 
-| Module | Contents |
-| --- | --- |
-| `slate/app.py` | `SlateApp`, keyboard shortcuts, `main()` |
-| `slate/window.py` | `SlateWindow`: tabs, header bar, dialogs, autosave and export |
-| `slate/home.py` | Home grid of canvases |
-| `slate/files.py` | Saving, recent files, converting old pages |
-| `slate/layers.py` | Layers panel |
-| `slate/selection.py` | Lasso, hit and transform geometry |
-| `slate/snapping.py` | Shape recognition |
-| `slate/export.py` | PNG and PDF export |
-| `slate/images.py` | Embedded image data |
-| `slate/media.py` | Image decoding and PDF rasterizing |
-| `slate/navigator.py` | Zoom toolbar and minimap |
-| `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |
-| `slate/floatbar.py` | Floating toolbar: tools, color dot, thickness slider |
-| `slate/toolopts.py` | Per-tool options bar |
-| `slate/penclick.py` | Pen taps on buttons, tabs, menus and sliders when the driver sends no clicks |
-| `slate/stylus.py` | Pressure, tilt, backlog and event-history helpers |
-| `slate/render.py` | Cairo stroke and dot-grid drawing |
-| `slate/model.py` | `Stroke`, `Page`, undo and redo history |
-| `slate/storage.py` | `.slate` JSON serialization |
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the code fits together and how to change it.
+
+```sh
+python3 -m unittest discover -s tests -t .   # logic tests, no display needed
+tools/ui-tests.sh                            # drives a real window, invisibly (needs mutter)
+```
 
 ## File format
 

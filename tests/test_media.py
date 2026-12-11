@@ -3,12 +3,14 @@ import unittest
 import cairo
 
 import slate  # noqa: F401  (selects library versions)
-from slate import media
-from slate.export import pdf_bytes, png_bytes
-from slate.images import ImageSource
-from slate.model import ImageItem, Layer, Line, Page, erase_item
-from slate.selection import transform_item
-from slate.storage import deserialize_notebook, serialize_notebook
+from slate.drawing import media
+from slate.drawing.export import pdf_bytes, png_bytes
+from slate.core.images import ImageSource
+from slate.core.erasing import erase_item
+from slate.core.model import ImageItem, Line
+from slate.core.page import Layer, Page
+from slate.core.geometry import transform_item
+from slate.core.storage import deserialize_notebook, serialize_notebook
 
 
 def png(width=40, height=20):

@@ -4,9 +4,10 @@ import os
 import tempfile
 import unittest
 
-from slate.files import ChangedOnDisk, Document, OldLibrary, Recent, read_notebook, unused_path, write_atomic
-from slate.images import ImageSource
-from slate.model import ImageItem, Page, Stroke
+from slate.core.files import ChangedOnDisk, Document, OldLibrary, Recent, read_notebook, unused_path, write_atomic
+from slate.core.images import ImageSource
+from slate.core.model import ImageItem, Stroke
+from slate.core.page import Page
 
 PICTURE = b"\x89PNG not really, just bytes"
 
