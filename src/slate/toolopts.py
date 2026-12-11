@@ -9,10 +9,11 @@ import math
 from gi.repository import GLib, Gtk
 
 from slate.constants import COLORS, PALETTE_COLUMNS
-from slate.tools import LINE, MAX_ERASER_RADIUS, MIN_ERASER_RADIUS, PEN, PIXEL_ERASER, SHAPE, STROKE_ERASER, TEXT
+from slate.tools import (LINE, MAX_ERASER_RADIUS, MIN_ERASER_RADIUS, PEN, PIXEL_ERASER, SELECT, SHAPE,
+                         STROKE_ERASER, TEXT)
 
 # tool (or "color" for the color dot) -> stack page
-PAGES = {"color": "color", PEN: "pen", STROKE_ERASER: "eraser", PIXEL_ERASER: "eraser", LINE: "line", SHAPE: "shape", TEXT: "text"}
+PAGES = {"color": "color", SELECT: "select", PEN: "pen", STROKE_ERASER: "eraser", PIXEL_ERASER: "eraser", LINE: "line", SHAPE: "shape", TEXT: "text"}
 ERASER_PREVIEW = 44
 
 
@@ -60,6 +61,8 @@ class ToolOptions(Gtk.Revealer):
             palette.attach(_radio("win.color", key, label, child=swatch),
                            index % PALETTE_COLUMNS, index // PALETTE_COLUMNS, 1, 1)
         self.stack.add_named(palette, "color")
+        self.stack.add_named(_row(Gtk.Button(label="Select all", action_name="win.select-all",
+                                             focus_on_click=False, css_classes=["flat"])), "select")
         self.stack.add_named(self._eraser_page(), "eraser")
         self.stack.add_named(_row(
             _radio("win.arrow", "none", "No arrowhead", icon_name="slate-arrow-none-symbolic"),

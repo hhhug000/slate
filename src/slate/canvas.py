@@ -20,7 +20,8 @@ from slate.constants import (
 )
 from slate.model import Line, Shape, Stroke, TextItem, erase_item, item_hit
 from slate.render import draw_dot_grid, draw_item, measure_text, text_layout
-from slate.tools import ARROWS, LINE, PIXEL_ERASER, SHAPE, TEXT
+from slate.selection import bounds, items_in_lasso, topmost_at, transform_item
+from slate.tools import ARROWS, LINE, PIXEL_ERASER, SELECT, SHAPE, TEXT
 
 # Input sources that can own a gesture.
 STYLUS, DRAG, MIDDLE, TIP = "stylus", "drag", "middle", "pressure-tip"
@@ -28,6 +29,9 @@ STYLUS, DRAG, MIDDLE, TIP = "stylus", "drag", "middle", "pressure-tip"
 TIP_STALE_SECONDS = 0.3  # a pressure-tip stroke with no events for this long is over
 PAN_BUTTONS = (Gdk.BUTTON_MIDDLE, Gdk.BUTTON_SECONDARY)  # incl. pen barrel buttons
 MIN_SHAPE_PX = 3.0  # shapes/lines smaller than this on screen are accidental taps
+HANDLE_RADIUS_PX = 7.0  # resize handle of a selection
+HANDLE_REACH_PX = 16.0
+TAP_SLOP_PX = 4.0  # a "drag" shorter than this is a tap
 
 
 class _TextEdit:
@@ -71,7 +75,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
       proximity mid-pan), the next press recovers instead of being ignored.
     """
 
-    def __init__(self, page, tools, on_changed, on_press=None, on_blocked=None, on_view=None):
+    def __init__(self, page, tools, on_changed, on_press=None, on_blocked=None, on_view=None,
+                 on_selection=None):
         super().__init__()
         self.page = page
         self.tools = tools
@@ -80,6 +85,10 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self.on_blocked = on_blocked  # called on trying to edit a hidden layer
         self.on_view = on_view  # called after pan, zoom, resize or content change
         self._text = None  # _TextEdit while typing
+        self.on_selection = on_selection  # called when the selection appears or goes
+        self.selection = []  # selected items, all on the selected layer
+        self._lasso = []  # world points of the loop being drawn
+        self._drag_transform = None  # (factor, origin, dx, dy) while moving/resizing
 
         self.set_hexpand(True)
         self.set_vexpand(True)
@@ -239,6 +248,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
             name = "none"  # the eraser outline is the cursor
         elif self.tools.tool == TEXT:
             name = "text"
+        elif self.tools.tool == SELECT:
+            name = "default"
         else:
             name = "crosshair"
         self.set_cursor(Gdk.Cursor.new_from_name(name, None))
@@ -281,6 +292,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
             self._start_erase(x, y)
         elif self.tools.tool == TEXT:
             self._text_press(x, y)
+        elif self.tools.tool == SELECT:
+            self._select_press(x, y)
         elif self.tools.tool in (LINE, SHAPE):
             self._start_shape(x, y)
         else:
@@ -312,6 +325,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
                 self._erase_at(sx, sy)
         elif self._mode == "shape":
             self._update_shape(x, y)
+        elif self._mode in ("lasso", "move", "resize"):
+            self._select_motion(x, y)
 
     def _input_end(self, owner, final_sample=None):
         if self._owner != owner:
@@ -326,7 +341,11 @@ class InfiniteCanvas(Gtk.DrawingArea):
             self._tip_armed = False  # re-armed once the pen is lifted
         self._owner = None
         self._mode = None
-        if mode == "draw" and self._live is not None:
+        if mode == "lasso":
+            self._finish_lasso()
+        elif mode in ("move", "resize"):
+            self._finish_transform()
+        elif mode == "draw" and self._live is not None:
             if self._live.points:
                 self.page.add_item(self._live)
                 self.on_changed()
@@ -439,6 +458,164 @@ class InfiniteCanvas(Gtk.DrawingArea):
         for item in list(page.items):
             if any(item_hit(item, x, y, radius) for x, y in samples):
                 self._erased.append((page.remove_item(item), item))
+
+    # ----- select & move --------------------------------------------------------------
+
+    def _set_selection(self, items):
+        had = bool(self.selection)
+        self.selection = list(items)
+        if had != bool(self.selection) and self.on_selection is not None:
+            self.on_selection()
+        self.queue_draw()
+
+    def clear_selection(self):
+        self._lasso = []
+        self._set_selection([])
+
+    def _prune_selection(self):
+        """Drop selected items that were erased or undone."""
+        present = set(self.page.items)
+        if any(item not in present for item in self.selection):
+            self._set_selection([item for item in self.selection if item in present])
+
+    def _handle_position(self):
+        _x0, _y0, x1, y1 = bounds(self.selection)
+        return self.world_to_screen(x1, y1)
+
+    def _select_press(self, x, y):
+        self.grab_focus()  # for Delete, Ctrl+A, Ctrl+D, Escape
+        self._prune_selection()
+        wx, wy = self.screen_to_world(x, y)
+        reach = HANDLE_REACH_PX / self.page.scale
+        if self.selection:
+            hx, hy = self._handle_position()
+            if math.hypot(x - hx, y - hy) <= HANDLE_REACH_PX:
+                self._begin_transform("resize", wx, wy)
+                return
+            x0, y0, x1, y1 = bounds(self.selection)
+            if x0 <= wx <= x1 and y0 <= wy <= y1:
+                self._begin_transform("move", wx, wy)
+                return
+        hit = topmost_at(self.page.items, wx, wy, reach / 2)
+        if hit is not None:
+            self._set_selection([hit])
+            self._begin_transform("move", wx, wy)
+            return
+        self._set_selection([])
+        self._mode = "lasso"
+        self._lasso = [(wx, wy)]
+
+    def _begin_transform(self, mode, wx, wy):
+        self._mode = mode
+        self._grab = (wx, wy)
+        self._drag_transform = (1.0, (0.0, 0.0), 0.0, 0.0)
+        self.queue_draw()
+
+    def _select_motion(self, x, y):
+        wx, wy = self.screen_to_world(x, y)
+        if self._mode == "lasso":
+            self._lasso.append((wx, wy))
+        elif self._mode == "move":
+            gx, gy = self._grab
+            self._drag_transform = (1.0, (0.0, 0.0), wx - gx, wy - gy)
+        else:  # resize about the top-left corner, keeping proportions
+            x0, y0, x1, y1 = bounds(self.selection)
+            w, h = max(x1 - x0, 1e-6), max(y1 - y0, 1e-6)
+            gx, gy = self._grab
+            start = (gx - x0) * w + (gy - y0) * h
+            now = (wx - x0) * w + (wy - y0) * h
+            factor = min(50.0, max(0.05, now / start)) if start > 0 else 1.0
+            self._drag_transform = (factor, (x0, y0), 0.0, 0.0)
+        self.queue_draw()
+
+    def _finish_lasso(self):
+        loop, self._lasso = self._lasso, []
+        self._set_selection(items_in_lasso(self.page.items, loop))
+
+    def _finish_transform(self):
+        factor, origin, dx, dy = self._drag_transform
+        self._drag_transform = None
+        scale = self.page.scale
+        x0, y0, x1, y1 = bounds(self.selection)
+        moved = math.hypot(dx, dy) * scale
+        grown = abs(factor - 1.0) * max(x1 - x0, y1 - y0) * scale
+        if max(moved, grown) >= TAP_SLOP_PX:
+            replacements = {item: transform_item(item, factor, origin, dx, dy) for item in self.selection}
+            self._replace_items([replacements.get(item, item) for item in self.page.items],
+                                list(replacements.values()))
+        self.queue_draw()
+
+    def _replace_items(self, new_items, new_selection):
+        """One undoable change to the selected layer."""
+        before = list(self.page.items)
+        self.page.items = new_items
+        self.page.push(("replace", before, list(new_items)))
+        self._set_selection(new_selection)
+        self.on_changed()
+
+    def delete_selection(self):
+        self.cancel_gesture()
+        self._prune_selection()
+        if self.selection and self.page.layer.visible:
+            gone = set(self.selection)
+            self._replace_items([item for item in self.page.items if item not in gone], [])
+
+    def duplicate_selection(self):
+        self.cancel_gesture()
+        self._prune_selection()
+        if self.selection and self.page.layer.visible:
+            offset = 24.0 / self.page.scale
+            copies = [transform_item(item, dx=offset, dy=offset) for item in self.selection]
+            self._replace_items(self.page.items + copies, copies)
+
+    def select_all(self):
+        if self.page.layer.visible:
+            self._set_selection(self.page.items)
+
+    def _selection_key(self, keyval, state):
+        ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        if ctrl and keyval in (Gdk.KEY_a, Gdk.KEY_A):
+            self.select_all()
+        elif ctrl and keyval in (Gdk.KEY_d, Gdk.KEY_D):
+            self.duplicate_selection()
+        elif keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete, Gdk.KEY_BackSpace):
+            self.delete_selection()
+        elif keyval == Gdk.KEY_Escape:
+            self.clear_selection()
+        else:
+            return False
+        return True
+
+    def _draw_selection(self, cr):
+        """Loop being drawn, or the box and resize handle, in screen space."""
+        cr.save()
+        cr.set_source_rgba(0.21, 0.52, 0.89, 0.95)
+        cr.set_line_width(1.5)
+        if self._lasso:
+            cr.set_dash([5.0, 4.0])
+            cr.move_to(*self.world_to_screen(*self._lasso[0]))
+            for point in self._lasso[1:]:
+                cr.line_to(*self.world_to_screen(*point))
+            cr.stroke()
+        if self.selection:
+            x0, y0, x1, y1 = bounds(self.selection)
+            if self._drag_transform is not None:
+                factor, (ox, oy), dx, dy = self._drag_transform
+                x0, x1 = (ox + (v - ox) * factor + dx for v in (x0, x1))
+                y0, y1 = (oy + (v - oy) * factor + dy for v in (y0, y1))
+            sx0, sy0 = self.world_to_screen(x0, y0)
+            sx1, sy1 = self.world_to_screen(x1, y1)
+            cr.set_dash([5.0, 4.0])
+            cr.rectangle(sx0, sy0, sx1 - sx0, sy1 - sy0)
+            cr.stroke()
+            cr.set_dash([])
+            cr.arc(sx1, sy1, HANDLE_RADIUS_PX, 0, 2 * math.pi)
+            cr.set_source_rgb(1, 1, 1)
+            cr.fill_preserve()
+            cr.set_source_rgba(0.21, 0.52, 0.89, 1)
+            cr.set_line_width(2.0)
+            cr.stroke()
+        cr.restore()
 
     # ----- lines & shapes -----------------------------------------------------------
 
@@ -553,7 +730,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
 
     def _on_key_pressed(self, _controller, keyval, _keycode, state):
         if self._text is None:
-            return False
+            return self.tools.tool == SELECT and self._selection_key(keyval, state)
         if keyval == Gdk.KEY_Escape:
             self.commit_text()
             return True
@@ -796,7 +973,9 @@ class InfiniteCanvas(Gtk.DrawingArea):
 
     def _draw(self, _area, cr, width, height):
         page = self.page
-        key = (page.version, page.active, page.offset_x, page.offset_y, page.scale, width, height)
+        self._prune_selection_quietly()
+        lifted = self._drag_transform is not None  # selection drawn live instead
+        key = (page.version, page.active, page.offset_x, page.offset_y, page.scale, width, height, lifted)
         if self._cache is None or self._cache_key != key:
             # Committed items are cached so drawing a live stroke only repaints
             # that stroke between two bitmaps, in its layer's place.
@@ -806,7 +985,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
             below.set_source_rgb(*BACKGROUND)
             below.paint()
             draw_dot_grid(below, width, height, page.offset_x, page.offset_y, page.scale)
-            self._render_layers(below, page.layers[:page.active + 1])
+            self._render_layers(below, page.layers[:page.active + 1], set(self.selection) if lifted else ())
             above = page.layers[page.active + 1:]
             self._cache_above = None
             if any(layer.visible and layer.items for layer in above):
@@ -819,6 +998,16 @@ class InfiniteCanvas(Gtk.DrawingArea):
         cr.set_source_surface(self._cache, 0, 0)
         cr.paint()
         live = self._live
+        if lifted:
+            factor, (ox, oy), dx, dy = self._drag_transform
+            cr.save()
+            self._apply_view(cr)
+            cr.translate(ox + dx, oy + dy)
+            cr.scale(factor, factor)
+            cr.translate(-ox, -oy)
+            for item in self.selection:
+                draw_item(cr, item, page.scale)
+            cr.restore()
         if (live is not None and not (isinstance(live, Stroke) and not live.points)) or self._text is not None:
             cr.save()
             self._apply_view(cr)
@@ -830,8 +1019,15 @@ class InfiniteCanvas(Gtk.DrawingArea):
         if self._cache_above is not None:
             cr.set_source_surface(self._cache_above, 0, 0)
             cr.paint()
+        if self.selection or self._lasso:
+            self._draw_selection(cr)
         if self._show_eraser_ring():
             self._draw_eraser_ring(cr)
+
+    def _prune_selection_quietly(self):
+        """Like _prune_selection but safe during a draw (no widget changes)."""
+        if self.selection and any(item not in self.page.items for item in self.selection):
+            GLib.idle_add(lambda: self._prune_selection() or GLib.SOURCE_REMOVE)
 
     def _apply_view(self, cr):
         cr.translate(self.page.offset_x, self.page.offset_y)
@@ -839,12 +1035,12 @@ class InfiniteCanvas(Gtk.DrawingArea):
         cr.set_line_cap(cairo.LineCap.ROUND)
         cr.set_line_join(cairo.LineJoin.ROUND)
 
-    def _render_layers(self, cr, layers):
+    def _render_layers(self, cr, layers, skip=()):
         x0, y0, x1, y1 = self.visible_world_rect()
         self._apply_view(cr)
         for layer in layers:
             if not layer.visible:
                 continue
             for item in layer.items:
-                if item.intersects(x0, y0, x1, y1):  # viewport culling
+                if item.intersects(x0, y0, x1, y1) and item not in skip:  # viewport culling
                     draw_item(cr, item, self.page.scale)

@@ -72,6 +72,10 @@ Undo brings back a deleted layer.
 | Straight line or arrow | Line tool, drag. Hold Shift to snap the angle |
 | Rectangle, ellipse, triangle | Shape tool, drag. Hold Shift for a square or circle |
 | Type text | Text tool, click and type. Enter adds a line; Esc, Ctrl+Enter or clicking elsewhere finishes. Click existing text to edit it |
+| Select | Select tool: draw a loop around items, or tap one. Works on the selected layer |
+| Move / resize a selection | Drag inside the box / drag the corner handle |
+| Duplicate / delete a selection | Buttons above the toolbar, or Ctrl+D / Delete. Ctrl+A selects all |
+| Export | Main menu: page as PNG (Ctrl+Shift+E), page as PDF (Ctrl+E), or all tabs as PDF |
 | Tool options | Click a tool's button; click or tap elsewhere to close |
 | Change color | Click the color dot, then pick a color |
 | Erase whole items | Stroke Eraser tool |
@@ -100,6 +104,8 @@ Undo brings back a deleted layer.
 | `slate/home.py` | Home grid of canvases |
 | `slate/library.py` | On-disk canvas library |
 | `slate/layers.py` | Layers panel |
+| `slate/selection.py` | Lasso, hit and transform geometry |
+| `slate/export.py` | PNG and PDF export |
 | `slate/navigator.py` | Zoom toolbar and minimap |
 | `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |
 | `slate/floatbar.py` | Floating toolbar: tools, color dot, thickness slider |

@@ -7,6 +7,7 @@ from gi.repository import GLib, Gtk
 from slate.constants import BACKGROUND, COLORS, MAX_WIDTH, MIN_WIDTH
 
 TOOLS = (
+    ("select", "slate-select-symbolic", "Select and move (Ctrl+7)"),
     ("pen", "document-edit-symbolic", "Pen (Ctrl+1)"),
     ("line", "slate-line-symbolic", "Line (Ctrl+4, Shift snaps the angle)"),
     ("shape", "slate-shape-symbolic", "Shape (Ctrl+5)"),

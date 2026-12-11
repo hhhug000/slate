@@ -1,9 +1,11 @@
 """SlateWindow: home grid, tabs of infinite pages, autosave and import/export."""
 
+import cairo
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from slate import __version__
 from slate.canvas import InfiniteCanvas
+from slate.export import NothingToExport, pdf_bytes, png_bytes
 from slate.floatbar import FloatingToolbar
 from slate.home import HomeView
 from slate.layers import LayersPanel
@@ -87,6 +89,11 @@ class SlateWindow(Adw.ApplicationWindow):
         section.append("Export Open Tabs…", "win.save")
         menu.append_section(None, section)
         section = Gio.Menu()
+        section.append("Export Page as PNG…", "win.export-png")
+        section.append("Export Page as PDF…", "win.export-pdf")
+        section.append("Export All Tabs as PDF…", "win.export-tabs-pdf")
+        menu.append_section(None, section)
+        section = Gio.Menu()
         section.append("About Slate", "win.about")
         menu.append_section(None, section)
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Main Menu", primary=True))
@@ -127,6 +134,16 @@ class SlateWindow(Adw.ApplicationWindow):
         self.options = ToolOptions(self.tools)
         bars = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.CENTER,
                        valign=Gtk.Align.END, margin_bottom=16)
+        # Actions for the current selection, shown only while there is one.
+        actions = Gtk.Box(spacing=2, css_classes=["floating-toolbar"])
+        for label, name, tip in (("Duplicate", "win.duplicate", "Duplicate (Ctrl+D)"),
+                                 ("Delete", "win.delete-selection", "Delete selection (Delete)")):
+            actions.append(Gtk.Button(label=label, action_name=name, tooltip_text=tip,
+                                      focus_on_click=False, css_classes=["flat"]))
+        self.selection_bar = Gtk.Revealer(child=actions, halign=Gtk.Align.CENTER,
+                                          transition_type=Gtk.RevealerTransitionType.SLIDE_UP,
+                                          transition_duration=160)
+        bars.append(self.selection_bar)
         bars.append(self.options)
         bars.append(self.floatbar)
         canvas_area = Gtk.Overlay(child=self.tab_view)
@@ -173,6 +190,12 @@ class SlateWindow(Adw.ApplicationWindow):
             "zoom-in": lambda *_: self._canvas_call("zoom_center", 1.25),
             "zoom-out": lambda *_: self._canvas_call("zoom_center", 0.8),
             "zoom-100": lambda *_: self._zoom_actual_size(),
+            "duplicate": lambda *_: self._canvas_call("duplicate_selection"),
+            "delete-selection": lambda *_: self._canvas_call("delete_selection"),
+            "select-all": lambda *_: self._canvas_call("select_all"),
+            "export-png": lambda *_: self._export_image_dialog("png"),
+            "export-pdf": lambda *_: self._export_image_dialog("pdf"),
+            "export-tabs-pdf": lambda *_: self._export_image_dialog("pdf", all_tabs=True),
             "about": lambda *_: self._show_about(),
             "thinner": lambda *_: self._change_width(1 / 1.25),
             "thicker": lambda *_: self._change_width(1.25),
@@ -215,6 +238,8 @@ class SlateWindow(Adw.ApplicationWindow):
         if canvas:
             if self.tools.tool != "text":
                 canvas.commit_text()
+            if self.tools.tool != "select":
+                canvas.clear_selection()
             canvas.update_cursor()
             canvas.queue_draw()  # show/hide the eraser outline
         if self.options.shown and self.options.current not in (self.tools.tool, "color"):
@@ -347,7 +372,8 @@ class SlateWindow(Adw.ApplicationWindow):
             document = Document(page or Page(self._next_page_title()))
         page = document.page
         canvas = InfiniteCanvas(page, self.tools, lambda: self._on_canvas_changed(), on_press=self._on_any_press,
-                                on_blocked=self._on_blocked, on_view=self.navigator.refresh)
+                                on_blocked=self._on_blocked, on_view=self.navigator.refresh,
+                                on_selection=self._update_selection_bar)
         canvas.document = document
         tab = self.tab_view.append(canvas)
         tab.set_title(page.title)
@@ -381,6 +407,7 @@ class SlateWindow(Adw.ApplicationWindow):
         for tab in self._tabs():
             if tab is not selected:
                 tab.get_child().commit_text()  # text typed on a page you left is kept
+                tab.get_child().clear_selection()
         canvas = self.current_canvas()
         if canvas:
             canvas.update_cursor()
@@ -554,6 +581,7 @@ class SlateWindow(Adw.ApplicationWindow):
         if canvas is None:
             return
         canvas.cancel_gesture()  # typed text stays on the layer it was typed on
+        canvas.clear_selection()  # a selection belongs to one layer
         change(canvas.page)
         canvas.queue_draw()
         self._on_canvas_changed()
@@ -593,6 +621,7 @@ class SlateWindow(Adw.ApplicationWindow):
         if canvas is None:
             return
         canvas.cancel_gesture()
+        canvas.clear_selection()
         page = canvas.page
         if getattr(page, which)():
             canvas.queue_draw()
@@ -603,6 +632,7 @@ class SlateWindow(Adw.ApplicationWindow):
         if canvas is None:
             return
         canvas.cancel_gesture()
+        canvas.clear_selection()
         if canvas.page.clear():
             canvas.queue_draw()
             self._on_canvas_changed()
@@ -620,6 +650,17 @@ class SlateWindow(Adw.ApplicationWindow):
         self.lookup_action("redo").set_enabled(bool(page and page.can_redo()))
         self.lookup_action("clear-page").set_enabled(bool(page and page.items and page.layer.visible))
         self._refresh_layers()
+        for name in ("export-png", "export-pdf", "select-all"):
+            self.lookup_action(name).set_enabled(page is not None)
+        self.lookup_action("export-tabs-pdf").set_enabled(self.tab_view.get_n_pages() > 0)
+        self._update_selection_bar()
+
+    def _update_selection_bar(self):
+        canvas = self.current_canvas()
+        selected = bool(canvas and canvas.selection)
+        self.selection_bar.set_reveal_child(selected)
+        for name in ("duplicate", "delete-selection"):
+            self.lookup_action(name).set_enabled(selected)
 
     # ----- keyboard: Space-to-pan ---------------------------------------------
 
@@ -700,6 +741,45 @@ class SlateWindow(Adw.ApplicationWindow):
             return False
         self.file = gfile
         self.toasts.add_toast(Adw.Toast(title=f"Exported {gfile.get_basename()}", timeout=2))
+        return True
+
+    def _export_image_dialog(self, kind, all_tabs=False):
+        canvas = self.current_canvas()
+        if not all_tabs and canvas is None:
+            return
+        self.flush(finish_input=True)
+        pages = self.all_pages() if all_tabs else [canvas.page]
+        name = "Notebook" if all_tabs else pages[0].title.replace("/", "-")
+        file_filter = Gtk.FileFilter(name=f"{kind.upper()} files")
+        file_filter.add_suffix(kind)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(file_filter)
+        dialog = Gtk.FileDialog(title=f"Export as {kind.upper()}", modal=True, filters=filters,
+                                default_filter=file_filter, initial_name=f"{name}.{kind}")
+
+        def done(dlg, result):
+            try:
+                gfile = dlg.save_finish(result)
+            except GLib.Error:
+                return  # cancelled
+            path = gfile.get_path()
+            if path and not path.lower().endswith(f".{kind}"):
+                gfile = Gio.File.new_for_path(f"{path}.{kind}")
+            self.export_image(gfile, kind, pages)
+
+        dialog.save(self, None, done)
+
+    def export_image(self, gfile, kind, pages):
+        try:
+            data = png_bytes(pages[0]) if kind == "png" else pdf_bytes(pages)
+            gfile.replace_contents(data, None, False, Gio.FileCreateFlags.REPLACE_DESTINATION, None)
+        except NothingToExport as exc:
+            self._toast(f"Nothing to export: {exc}")
+            return False
+        except (GLib.Error, MemoryError, OSError, cairo.Error) as exc:
+            self._toast(f"Could not export: {getattr(exc, 'message', exc)}")
+            return False
+        self.toasts.add_toast(Adw.Toast(title=f"Exported {gfile.get_basename()}", use_markup=False, timeout=3))
         return True
 
     def import_dialog(self):

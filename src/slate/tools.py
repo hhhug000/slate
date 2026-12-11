@@ -6,6 +6,7 @@ PEN = "pen"
 LINE = "line"
 SHAPE = "shape"
 TEXT = "text"
+SELECT = "select"
 STROKE_ERASER = "eraser"  # removes whole items on contact
 PIXEL_ERASER = "pixel-eraser"  # cuts away only what the eraser covers
 ERASERS = (STROKE_ERASER, PIXEL_ERASER)
