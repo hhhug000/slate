@@ -134,7 +134,7 @@ These are the default shortcuts.
 
 ## Development
 
-[ARCHITECTURE.md](ARCHITECTURE.md) explains how the code fits together and how to change it.
+The [wiki](https://github.com/hhhug000/slate/wiki) explains how the code fits together and how to change it.
 
 ```sh
 python3 -m unittest discover -s tests -t .   # logic tests, no display needed
@@ -143,7 +143,5 @@ tools/ui-tests.sh                            # drives a real window, invisibly (
 
 ## File format
 
-A `.slate` file is JSON (version 4). It stores every page's title, view position, zoom, and layers.
-Each layer has a name, visibility and items.
-An item has a `type` (`stroke`, `line`, `shape` or `text`), an RGBA color, and its geometry in world units.
-Version 1 and 2 files still open, as a single layer.
+A `.slate` file is JSON holding a page's layers, items and pictures. See
+[File Format](https://github.com/hhhug000/slate/wiki/File-Format).

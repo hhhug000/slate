@@ -1,4 +1,4 @@
-"""Keeps the code's layering from eroding. See ARCHITECTURE.md."""
+"""Keeps the code's layering from eroding. See the wiki's Architecture Overview."""
 
 import ast
 import os
