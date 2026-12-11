@@ -31,6 +31,7 @@ class ToolState:
 
         # Per-tool options (shown in the tool options bar).
         self.pressure = True  # pen: width follows pen pressure
+        self.snap = True  # pen & highlighter: hold at the end to tidy a shape
         self.eraser_radius = DEFAULT_ERASER_RADIUS  # screen px, both erasers
         self.arrow = "none"  # line: key of ARROWS
         self.dashed = False  # line

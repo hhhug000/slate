@@ -55,7 +55,10 @@ class ToolOptions(Gtk.Revealer):
 
         self.stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False, interpolate_size=True,
                                transition_type=Gtk.StackTransitionType.CROSSFADE)
-        self.stack.add_named(_row(_check("win.pressure", "Line width follows pen pressure", label="Pressure")), "pen")
+        self.stack.add_named(_row(
+            _check("win.pressure", "Line width follows pen pressure", label="Pressure"),
+            _check("win.snap", "Hold still at the end of a drawing to tidy it", label="Snap shapes"),
+        ), "pen")
         palette = Gtk.Grid(row_spacing=2, column_spacing=2)
         for index, (key, (label, _rgb, _hex)) in enumerate(COLORS.items()):
             swatch = Gtk.Box(css_classes=["swatch", f"swatch-{key}"], valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)

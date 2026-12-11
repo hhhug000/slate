@@ -237,7 +237,7 @@ class SlateWindow(Adw.ApplicationWindow):
         self.add_action(layers)
 
         # Boolean options: activating the action toggles it.
-        for name, attr in (("pressure", "pressure"), ("dashed", "dashed")):
+        for name, attr in (("pressure", "pressure"), ("dashed", "dashed"), ("snap", "snap")):
             action = Gio.SimpleAction.new_stateful(name, None, GLib.Variant("b", getattr(self.tools, attr)))
             action.connect("change-state", self._option_setter(attr))
             self.add_action(action)

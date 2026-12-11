@@ -84,6 +84,7 @@ Undo brings back a deleted layer.
 | Action | Input |
 | --- | --- |
 | Draw | Stylus tip, or left mouse drag |
+| Snap to a shape | Draw with the pen, then hold still for a moment before lifting. Lines, circles, rectangles and triangles; the highlighter snaps to straight lines. Undo once for your original. Turn off with "Snap shapes" in the pen options |
 | Highlight | Highlighter tool. Its button opens its colors; the thickness slider sets its width |
 | Point without drawing | Laser tool: drag for a trail that fades. Nothing is saved |
 | Straight line or arrow | Line tool, drag. Hold Shift to snap the angle |
@@ -125,6 +126,7 @@ Undo brings back a deleted layer.
 | `slate/library.py` | On-disk canvas library |
 | `slate/layers.py` | Layers panel |
 | `slate/selection.py` | Lasso, hit and transform geometry |
+| `slate/snapping.py` | Shape recognition |
 | `slate/export.py` | PNG and PDF export |
 | `slate/images.py` | Image bytes and the asset store |
 | `slate/media.py` | Image decoding and PDF rasterizing |

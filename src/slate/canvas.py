@@ -14,6 +14,8 @@ from slate.constants import (
     LASER_FADE_SECONDS,
     MAX_SCALE,
     MIN_POINT_DIST_PX,
+    SNAP_HOLD_SECONDS,
+    SNAP_HOLD_SLOP_PX,
     MIN_SCALE,
     DEFAULT_PRESSURE,
     TILT_MAX_WIDEN,
@@ -24,6 +26,7 @@ from slate.constants import (
 from slate.model import ImageItem, Line, Shape, Stroke, TextItem, erase_item, item_hit
 from slate.render import draw_dot_grid, draw_item, measure_text, text_layout
 from slate.selection import bounds, items_in_lasso, topmost_at, transform_item
+from slate.snapping import recognize
 from slate.tools import ARROWS, HIGHLIGHTER, LASER, LINE, PIXEL_ERASER, SELECT, SHAPE, TEXT
 
 # Input sources that can own a gesture.
@@ -97,6 +100,9 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self._drag_transform = None  # (factor, origin, dx, dy) while moving/resizing
         self._last_tap = None  # (time, x, y) of the previous select-tool press
         self._trails = []  # laser: lists of (world x, world y, time)
+        self._hold = None  # (x, y, since): where the pen has been resting
+        self._hold_timer = None
+        self._rough = None  # freehand stroke a snapped shape replaced
         self._laser_timer = None
 
         self.set_hexpand(True)
@@ -312,6 +318,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
         else:
             self._start_stroke()
             self._add_sample(x, y, pressure, tilt)
+            self._watch_hold(x, y)
             self.queue_draw()
         self.update_cursor()
         return True
@@ -332,7 +339,12 @@ class InfiniteCanvas(Gtk.DrawingArea):
         elif self._mode == "draw":
             for sample in samples:
                 self._add_sample(*sample)
+            self._watch_hold(x, y)
             self.queue_draw()
+        elif self._mode == "snapped":
+            if isinstance(self._live, Line):  # a snapped line's end still follows the pen
+                self._live.set_end(*self.screen_to_world(x, y))
+                self.queue_draw()
         elif self._mode == "erase":
             for sx, sy, _p, _t in samples:
                 self._erase_at(sx, sy)
@@ -357,7 +369,17 @@ class InfiniteCanvas(Gtk.DrawingArea):
             self._tip_armed = False  # re-armed once the pen is lifted
         self._owner = None
         self._mode = None
-        if mode == "lasso":
+        self._stop_hold_timer()
+        if mode == "snapped":
+            # Two undo steps: the first brings back the rough drawing.
+            self.page.add_item(self._rough)
+            before = list(self.page.items)
+            self.page.replace_item(len(before) - 1, [self._live])
+            self.page.push(("replace", before, list(self.page.items)))
+            self._live = self._rough = None
+            self.on_changed()
+            self.queue_draw()
+        elif mode == "lasso":
             self._finish_lasso()
         elif mode in ("move", "resize"):
             self._finish_transform()
@@ -911,6 +933,73 @@ class InfiniteCanvas(Gtk.DrawingArea):
         cr.set_source_rgb(r, g, b)
         cr.set_line_width(max(1.5 / scale, edit.size * 0.06))
         cr.stroke()
+
+    # ----- shape snapping ---------------------------------------------------------
+
+    def _watch_hold(self, x, y):
+        """Note whether the pen is resting; a timer snaps once it has long enough."""
+        if not self.tools.snap:
+            return
+        if self._hold is None or math.hypot(x - self._hold[0], y - self._hold[1]) > SNAP_HOLD_SLOP_PX:
+            self._hold = (x, y, time.monotonic())
+        if self._hold_timer is None:
+            self._hold_timer = GLib.timeout_add(60, self._check_hold)
+
+    def _stop_hold_timer(self):
+        if self._hold_timer is not None:
+            GLib.source_remove(self._hold_timer)
+            self._hold_timer = None
+        self._hold = None
+
+    def _check_hold(self):
+        if self._mode != "draw" or self._hold is None:
+            self._hold_timer = None
+            return GLib.SOURCE_REMOVE
+        if time.monotonic() - self._hold[2] < SNAP_HOLD_SECONDS:
+            return GLib.SOURCE_CONTINUE
+        self._hold_timer = None
+        self.snap_live_stroke()
+        return GLib.SOURCE_REMOVE
+
+    def snap_live_stroke(self):
+        """Swap the stroke being drawn for a clean shape, if it looks like one."""
+        stroke = self._live
+        if self._mode != "draw" or stroke is None:
+            return False
+        found = recognize([self.world_to_screen(x, y) for x, y, _w in stroke.points])
+        highlight = stroke.color[3] == HIGHLIGHT_ALPHA
+        if found is None or (highlight and found[0] != "line"):
+            return False
+        kind, data = found
+        width = sum(w for _x, _y, w in stroke.points) / len(stroke.points)
+        if kind == "line":
+            start, end = (self.screen_to_world(*p) for p in data)
+            if highlight:  # stays a stroke so it keeps blending like a highlighter
+                snapped = self._straight_stroke(stroke.color, [start, end], width)
+            else:
+                snapped = Line(stroke.color, *start, *end, width)
+        elif kind == "polygon":
+            corners = [self.screen_to_world(*p) for p in data]
+            snapped = self._straight_stroke(stroke.color, corners + corners[:1], width)
+        else:
+            x0, y0 = self.screen_to_world(data[0], data[1])
+            x1, y1 = self.screen_to_world(data[2], data[3])
+            snapped = Shape(kind, stroke.color, x0, y0, x1, y1, width)
+        self._rough, self._live = stroke, snapped
+        self._mode = "snapped"
+        self.queue_draw()
+        return True
+
+    def _straight_stroke(self, color, vertices, width):
+        """Straight edges as a stroke, densely sampled so corners stay sharp."""
+        step = 2.0 / self.page.scale
+        stroke = Stroke(color)
+        for (ax, ay), (bx, by) in zip(vertices, vertices[1:]):
+            n = max(1, int(math.hypot(bx - ax, by - ay) / step))
+            for i in range(n):
+                stroke.add_point(ax + (bx - ax) * i / n, ay + (by - ay) * i / n, width)
+        stroke.add_point(*vertices[-1], width)
+        return stroke
 
     # ----- laser pointer ----------------------------------------------------------
 

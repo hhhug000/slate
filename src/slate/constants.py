@@ -59,6 +59,8 @@ HIGHLIGHT_ALPHA = 0.4  # strokes at or below HIGHLIGHT_MAX_ALPHA render as highl
 HIGHLIGHT_MAX_ALPHA = 0.5
 HIGHLIGHT_WIDTH_FACTOR = 7.0  # times the thickness slider
 LASER_FADE_SECONDS = 1.2
+SNAP_HOLD_SECONDS = 0.6  # hold still this long at the end of a drawing to snap it
+SNAP_HOLD_SLOP_PX = 5.0
 
 CSS = """
 .swatch { min-width: 16px; min-height: 16px; border-radius: 999px;
