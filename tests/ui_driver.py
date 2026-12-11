@@ -163,11 +163,13 @@ class Driver:
         self.canvas.input.on_stylus_hover(pen, *points[-1])
         pump(0.01)
 
-    def tap_widget(self, widget):
-        """A pen tap on any button, slider or minimap."""
-        ok, point = widget.compute_point(self.window, Graphene.Point().init(widget.get_width() / 2,
-                                                                          widget.get_height() / 2))
-        assert ok and self.window.pen_clicks.activate_at(self.window, point.x, point.y), widget
+    def tap_widget(self, widget, root=None):
+        """A pen tap on any button, slider or minimap. Menus are their own
+        surface, so pass `root` (the popover) for things inside one."""
+        root = root or self.window
+        ok, point = widget.compute_point(root, Graphene.Point().init(widget.get_width() / 2,
+                                                                    widget.get_height() / 2))
+        assert ok and self.window.pen_clicks.activate_at(root, point.x, point.y), widget
         pump(0.1)
 
     # ----- keyboard ------------------------------------------------------------

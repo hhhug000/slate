@@ -49,7 +49,7 @@ class HomeView(Gtk.Box):
 
     def __init__(self, actions):
         """`actions` provides new(), browse(), open(paths), rename(path),
-        delete(paths), forget(paths) and migrate()."""
+        delete(paths), forget(paths), reveal(path) and migrate()."""
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.actions = actions
         self.selecting = False
@@ -159,6 +159,7 @@ class HomeView(Gtk.Box):
         for label, action in (
             ("Open", lambda: self.actions.open([canvas_id])),
             ("Rename…", lambda: self.actions.rename(canvas_id)),
+            ("Show in File Manager", lambda: self.actions.reveal(canvas_id)),
             ("Remove from Home", lambda: self.actions.forget([canvas_id])),
             ("Delete File…", lambda: self.actions.delete([canvas_id])),
         ):

@@ -39,6 +39,16 @@ class HomeActions:
 
         dialogs.ask_name(self.window, "Rename Page", title_for(path), apply)
 
+    def reveal(self, path):
+        """Show the file in the desktop's file manager, selected."""
+        def done(launcher, result):
+            try:
+                launcher.open_containing_folder_finish(result)
+            except GLib.Error as exc:
+                self.window.toast(f"Could not show {os.path.basename(path)} in the file manager: {exc.message}")
+
+        Gtk.FileLauncher.new(Gio.File.new_for_path(path)).open_containing_folder(self.window, None, done)
+
     def forget(self, paths):
         """Take files off Home without touching them."""
         for path in paths:

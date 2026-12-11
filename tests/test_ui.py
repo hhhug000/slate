@@ -19,7 +19,7 @@ if RUN:
 
     from slate.app import SlateApp  # first: it selects the GTK version
     from slate import paths
-    from gi.repository import Adw, Gdk, Gio, Gtk
+    from gi.repository import Adw, Gdk, Gio, GLib, Gtk
     from slate.core.files import read_notebook, write_atomic
     from slate.core.geometry import bounds
     from slate.window import SlateWindow
@@ -632,6 +632,45 @@ class FileTests(UiCase):
         ui.forget(self.path("c.slate"))
         self.assertNotIn(self.path("c.slate"), ui.window.home.cards)
         self.assertTrue(os.path.exists(self.path("c.slate")))
+
+    def test_card_menu_shows_the_file_in_the_file_manager(self):
+        ui = self.ui
+        ui.drag(*wave(100, 100))
+        ui.save_to(self.path("Lesson.slate"))
+        ui.action("home")
+        pump(0.4)
+        launched, failure = [], []
+
+        class FakeLauncher:
+            def __init__(self, gfile):
+                self.gfile = gfile
+
+            @classmethod
+            def new(cls, gfile):
+                return cls(gfile)
+
+            def open_containing_folder(self, parent, cancellable, callback):
+                launched.append((self.gfile.get_path(), parent))
+                callback(self, None)
+
+            def open_containing_folder_finish(self, _result):
+                if failure:
+                    raise GLib.Error("no file manager is available")
+
+        menu = ui.window.home.menus[self.path("Lesson.slate")]
+        ui.tap_widget(menu)
+        pump(0.3)
+        popover = menu.get_popover()
+        item = next(w for w in descendants(popover) if isinstance(w, Gtk.Button)
+                    and isinstance(w.get_child(), Gtk.Label) and w.get_child().get_label() == "Show in File Manager")
+        with mock.patch.object(Gtk, "FileLauncher", FakeLauncher):
+            ui.tap_widget(item, root=popover)
+            self.assertEqual(launched, [(self.path("Lesson.slate"), ui.window)])
+            self.assertFalse(menu.get_popover().get_visible())
+            failure.append(True)
+            ui.window.home_actions.reveal(self.path("Lesson.slate"))
+        pump(0.3)
+        self.assertEqual(len(launched), 2)  # and the failure was reported, not raised
 
     def test_old_pages_move_to_a_chosen_folder(self):
         ui = self.ui

@@ -53,7 +53,8 @@ Press **Ctrl+S** on a new page to pick its file. Slate then keeps that file up t
 A dot on a tab means it has changes that aren't in a file; Slate asks before closing it.
 If something else changes or moves the file, Slate won't overwrite it; use **Save As** (Ctrl+Shift+S).
 
-Home shows recently used files. A card's menu can open, rename, remove from Home, or delete it.
+Home shows recently used files. A card's menu can open it, rename it, show it in your file manager,
+remove it from Home, or delete it.
 **Remove from Home** leaves the file alone. **Delete File** moves it to the trash.
 Renaming a page renames its file.
 
