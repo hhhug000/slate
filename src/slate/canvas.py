@@ -32,6 +32,8 @@ MIN_SHAPE_PX = 3.0  # shapes/lines smaller than this on screen are accidental ta
 HANDLE_RADIUS_PX = 7.0  # resize handle of a selection
 HANDLE_REACH_PX = 16.0
 TAP_SLOP_PX = 4.0  # a "drag" shorter than this is a tap
+DOUBLE_TAP_PX = 14.0  # pen taps jitter more than mouse clicks
+PASTE_OFFSET_PX = 24.0
 
 
 class _TextEdit:
@@ -89,6 +91,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self.selection = []  # selected items, all on the selected layer
         self._lasso = []  # world points of the loop being drawn
         self._drag_transform = None  # (factor, origin, dx, dy) while moving/resizing
+        self._last_tap = None  # (time, x, y) of the previous select-tool press
 
         self.set_hexpand(True)
         self.set_vexpand(True)
@@ -482,11 +485,34 @@ class InfiniteCanvas(Gtk.DrawingArea):
         _x0, _y0, x1, y1 = bounds(self.selection)
         return self.world_to_screen(x1, y1)
 
+    def _is_double_tap(self, x, y):
+        now, last = time.monotonic(), self._last_tap
+        self._last_tap = (now, x, y)
+        settings = Gtk.Settings.get_default()
+        limit = settings.get_property("gtk-double-click-time") / 1000.0
+        if last is None or now - last[0] > limit or math.hypot(x - last[1], y - last[2]) > DOUBLE_TAP_PX:
+            return False
+        self._last_tap = None  # a third tap starts over
+        return True
+
     def _select_press(self, x, y):
         self.grab_focus()  # for Delete, Ctrl+A, Ctrl+D, Escape
-        self._prune_selection()
+        double = self._is_double_tap(x, y)
         wx, wy = self.screen_to_world(x, y)
+        if self._text is not None:  # editing text opened by a double tap
+            if self._inside_text_edit(wx, wy):
+                self._mode = "noop"
+                return
+            self.commit_text()
+        self._prune_selection()
         reach = HANDLE_REACH_PX / self.page.scale
+        if double:
+            hit = topmost_at(self.page.items, wx, wy, reach / 2)
+            if isinstance(hit, TextItem):
+                self._mode = "noop"
+                self.clear_selection()
+                self._edit_existing_text(hit)
+                return
         if self.selection:
             hx, hy = self._handle_position()
             if math.hypot(x - hx, y - hy) <= HANDLE_REACH_PX:
@@ -567,6 +593,36 @@ class InfiniteCanvas(Gtk.DrawingArea):
             offset = 24.0 / self.page.scale
             copies = [transform_item(item, dx=offset, dy=offset) for item in self.selection]
             self._replace_items(self.page.items + copies, copies)
+
+    def copy_selection(self):
+        """Detached copies of the selected items, in drawing order."""
+        self.cancel_gesture()
+        self._prune_selection()
+        chosen = set(self.selection)
+        return [transform_item(item) for item in self.page.items if item in chosen]
+
+    def paste_items(self, items):
+        """Paste copies under the pointer (else mid-view) and select them."""
+        self.cancel_gesture()
+        if not items:
+            return
+        if not self.page.layer.visible:
+            if self.on_blocked is not None:
+                self.on_blocked()
+            return
+        if self._hover:
+            tx, ty = self.screen_to_world(*self._pointer)
+        else:
+            tx, ty = self.screen_to_world(self.get_width() / 2.0, self.get_height() / 2.0)
+        x0, y0, x1, y1 = bounds(items)
+        dx, dy = tx - (x0 + x1) / 2.0, ty - (y0 + y1) / 2.0
+        # Never land exactly on an identical spot, which would look like nothing happened.
+        step = PASTE_OFFSET_PX / self.page.scale
+        taken = [(i.min_x, i.min_y) for i in self.page.items]
+        while any(abs(x - (x0 + dx)) < step / 4 and abs(y - (y0 + dy)) < step / 4 for x, y in taken):
+            dx, dy = dx + step, dy + step
+        copies = [transform_item(item, dx=dx, dy=dy) for item in items]
+        self._replace_items(self.page.items + copies, copies)
 
     def select_all(self):
         if self.page.layer.visible:
@@ -660,8 +716,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
         pad = 4.0 / page.scale
         editing = self._text
         if editing is not None:
-            width, height = measure_text(editing.text, editing.size)
-            if editing.x - pad <= wx <= editing.x + width + pad and editing.y - pad <= wy <= editing.y + height + pad:
+            if self._inside_text_edit(wx, wy):
                 return  # tapping inside the text being edited keeps editing
             self.commit_text()
         hit = next(
@@ -671,14 +726,26 @@ class InfiniteCanvas(Gtk.DrawingArea):
             None,
         )
         if hit is not None:
-            before = list(page.items)
-            index = page.remove_item(hit)
-            self._text = _TextEdit(hit.x, hit.y, hit.size, hit.color, hit.text, hit, index, before)
+            self._edit_existing_text(hit)
+            return
         elif editing is not None:
             return  # a tap outside the text just finishes it
         else:
             size = self.tools.text_px / page.scale
             self._text = _TextEdit(wx, wy - size * 0.65, size, self.tools.rgba)
+        self.grab_focus()
+        self.queue_draw()
+
+    def _inside_text_edit(self, wx, wy):
+        edit, pad = self._text, 4.0 / self.page.scale
+        width, height = measure_text(edit.text, edit.size)
+        return edit.x - pad <= wx <= edit.x + width + pad and edit.y - pad <= wy <= edit.y + height + pad
+
+    def _edit_existing_text(self, item):
+        """Lift a TextItem off the page and edit it in place."""
+        before = list(self.page.items)
+        index = self.page.remove_item(item)
+        self._text = _TextEdit(item.x, item.y, item.size, item.color, item.text, item, index, before)
         self.grab_focus()
         self.queue_draw()
 
@@ -716,12 +783,15 @@ class InfiniteCanvas(Gtk.DrawingArea):
         items.insert(self._text.index, self._text.original)
         return {self.page.layer: items}
 
-    def apply_tool_options(self):
-        """Apply color / text size changes to the text being edited."""
-        if self._text is not None:
+    def apply_tool_options(self, option):
+        """Apply a changed color or text size to the text being edited."""
+        if self._text is None:
+            return
+        if option == "color_key":
             self._text.color = self.tools.rgba
+        elif option == "text_size":
             self._text.size = self.tools.text_px / self.page.scale
-            self.queue_draw()
+        self.queue_draw()
 
     def _on_im_commit(self, _im, string):
         if self._text is not None:
@@ -731,6 +801,9 @@ class InfiniteCanvas(Gtk.DrawingArea):
     def _on_key_pressed(self, _controller, keyval, _keycode, state):
         if self._text is None:
             return self.tools.tool == SELECT and self._selection_key(keyval, state)
+        if state & Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_v, Gdk.KEY_V):
+            self.get_clipboard().read_text_async(None, self._on_text_pasted)
+            return True
         if keyval == Gdk.KEY_Escape:
             self.commit_text()
             return True
@@ -746,6 +819,15 @@ class InfiniteCanvas(Gtk.DrawingArea):
             self.queue_draw()
             return True
         return False
+
+    def _on_text_pasted(self, clipboard, result):
+        try:
+            text = clipboard.read_text_finish(result)
+        except GLib.Error:
+            return  # clipboard holds no text
+        if text and self._text is not None:
+            self._text.text += text.replace("\r\n", "\n")
+            self.queue_draw()
 
     def _draw_text_editor(self, cr):
         edit = self._text

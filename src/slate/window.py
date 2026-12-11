@@ -30,6 +30,7 @@ class SlateWindow(Adw.ApplicationWindow):
         self.file = None  # last export target, only used to suggest a name
         self._autosave_source = None
         self._hidden_toast = None
+        self.clipboard = []  # copied canvas items, shared by all pages
         self._close_confirmed = False
         self._menu_page = None
 
@@ -136,7 +137,9 @@ class SlateWindow(Adw.ApplicationWindow):
                        valign=Gtk.Align.END, margin_bottom=16)
         # Actions for the current selection, shown only while there is one.
         actions = Gtk.Box(spacing=2, css_classes=["floating-toolbar"])
-        for label, name, tip in (("Duplicate", "win.duplicate", "Duplicate (Ctrl+D)"),
+        for label, name, tip in (("Copy", "win.copy", "Copy (Ctrl+C)"),
+                                 ("Paste", "win.paste", "Paste (Ctrl+V)"),
+                                 ("Duplicate", "win.duplicate", "Duplicate (Ctrl+D)"),
                                  ("Delete", "win.delete-selection", "Delete selection (Delete)")):
             actions.append(Gtk.Button(label=label, action_name=name, tooltip_text=tip,
                                       focus_on_click=False, css_classes=["flat"]))
@@ -190,6 +193,8 @@ class SlateWindow(Adw.ApplicationWindow):
             "zoom-in": lambda *_: self._canvas_call("zoom_center", 1.25),
             "zoom-out": lambda *_: self._canvas_call("zoom_center", 0.8),
             "zoom-100": lambda *_: self._zoom_actual_size(),
+            "copy": lambda *_: self.copy(),
+            "paste": lambda *_: self.paste(),
             "duplicate": lambda *_: self._canvas_call("duplicate_selection"),
             "delete-selection": lambda *_: self._canvas_call("delete_selection"),
             "select-all": lambda *_: self._canvas_call("select_all"),
@@ -244,12 +249,13 @@ class SlateWindow(Adw.ApplicationWindow):
             canvas.queue_draw()  # show/hide the eraser outline
         if self.options.shown and self.options.current not in (self.tools.tool, "color"):
             self.options.hide_options()
+        self._update_selection_bar()
 
     def _on_color_state(self, action, value):
         action.set_state(value)
         self.tools.color_key = value.get_string()
         self.floatbar.refresh()
-        self._canvas_call("apply_tool_options")
+        self._canvas_call("apply_tool_options", "color_key")
         # Picking a color while erasing implies you want to draw again.
         if self.tools.is_eraser:
             self.activate_action("win.tool", GLib.Variant("s", "pen"))
@@ -259,7 +265,7 @@ class SlateWindow(Adw.ApplicationWindow):
         def handler(action, value):
             action.set_state(value)
             setattr(self.tools, attr, value.unpack())
-            self._canvas_call("apply_tool_options")
+            self._canvas_call("apply_tool_options", attr)
         return handler
 
     def _on_tool_button_clicked(self, tool):
@@ -658,9 +664,32 @@ class SlateWindow(Adw.ApplicationWindow):
     def _update_selection_bar(self):
         canvas = self.current_canvas()
         selected = bool(canvas and canvas.selection)
-        self.selection_bar.set_reveal_child(selected)
-        for name in ("duplicate", "delete-selection"):
+        can_paste = bool(canvas and self.clipboard)
+        # Also offered with the Select tool and something copied, so the pen can paste.
+        self.selection_bar.set_reveal_child(selected or (can_paste and self.tools.tool == "select"))
+        for name in ("copy", "duplicate", "delete-selection"):
             self.lookup_action(name).set_enabled(selected)
+        self.lookup_action("paste").set_enabled(can_paste)
+
+    # ----- copy & paste -------------------------------------------------------
+
+    def copy(self):
+        canvas = self.current_canvas()
+        items = canvas.copy_selection() if canvas else []
+        if not items:
+            return
+        self.clipboard = items
+        self._update_selection_bar()
+        what = "1 item" if len(items) == 1 else f"{len(items)} items"
+        self.toasts.add_toast(Adw.Toast(title=f"Copied {what}", timeout=2))
+
+    def paste(self):
+        canvas = self.current_canvas()
+        if canvas is None or not self.clipboard:
+            return
+        # Switch to Select so the pasted items can be moved straight away.
+        self.activate_action("win.tool", GLib.Variant("s", "select"))
+        canvas.paste_items(self.clipboard)
 
     # ----- keyboard: Space-to-pan ---------------------------------------------
 
@@ -679,6 +708,16 @@ class SlateWindow(Adw.ApplicationWindow):
     def _on_key_pressed(self, _ctrl, keyval, _keycode, state):
         if keyval in (Gdk.KEY_Shift_L, Gdk.KEY_Shift_R):
             self.tools.shift_held = True
+        # Not application accelerators: those would steal Ctrl+C/V from text fields.
+        modifiers = state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
+                             | Gdk.ModifierType.ALT_MASK)
+        if modifiers == Gdk.ModifierType.CONTROL_MASK and self.in_editor() and not self._typing():
+            if keyval in (Gdk.KEY_c, Gdk.KEY_C):
+                self.copy()
+                return True
+            if keyval in (Gdk.KEY_v, Gdk.KEY_V):
+                self.paste()
+                return True
         if keyval == Gdk.KEY_space and self.in_editor() and not self._typing():
             if not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
                 self._set_space(True)

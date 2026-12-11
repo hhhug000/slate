@@ -75,6 +75,8 @@ Undo brings back a deleted layer.
 | Select | Select tool: draw a loop around items, or tap one. Works on the selected layer |
 | Move / resize a selection | Drag inside the box / drag the corner handle |
 | Duplicate / delete a selection | Buttons above the toolbar, or Ctrl+D / Delete. Ctrl+A selects all |
+| Copy / paste, also between pages | Ctrl+C / Ctrl+V, or the buttons. Pastes under the pointer |
+| Edit text with the Select tool | Double-click or double-tap it |
 | Export | Main menu: page as PNG (Ctrl+Shift+E), page as PDF (Ctrl+E), or all tabs as PDF |
 | Tool options | Click a tool's button; click or tap elsewhere to close |
 | Change color | Click the color dot, then pick a color |
