@@ -47,7 +47,17 @@ class SlateApp(Adw.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
 
     def do_startup(self):
+        # Some desktops (KDE, for one) put the old GTK dark-mode switch in
+        # settings.ini, which libadwaita warns about. Turn it off for this app
+        # and ask for dark the supported way. This must happen before Adwaita
+        # starts, and it leaves the user's settings file alone.
+        settings = Gtk.Settings.get_default()
+        wants_dark = bool(settings and settings.get_property("gtk-application-prefer-dark-theme"))
+        if wants_dark:
+            settings.set_property("gtk-application-prefer-dark-theme", False)
         Adw.Application.do_startup(self)
+        if wants_dark:  # dark unless the system explicitly asks for light
+            Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.PREFER_DARK)
         provider = Gtk.CssProvider()
         provider.load_from_string(CSS)
         Gtk.StyleContext.add_provider_for_display(
