@@ -8,8 +8,9 @@ but buttons, tabs and menus cannot be clicked.
 PenClickBridge watches pen pressure on the window and its popovers. When
 pressure rises past TIP_ON_PRESSURE it waits briefly; if GTK delivers a real
 press in that time nothing else happens, otherwise the widget under the pen
-is activated (buttons, toggles, menu items, tabs, entries). Sliders follow
-the pen while pressure stays up, so they can be dragged.
+is activated (buttons, toggles, menu items, tabs, entries). Sliders and
+widgets with a pen_drag(x, y) method (the minimap) follow the pen while
+pressure stays up, so they can be dragged.
 Canvases are skipped: they run their own pressure-tip fallback.
 """
 
@@ -37,7 +38,7 @@ class PenClickBridge:
         self.on_tap = on_tap  # called with the tapped widget before activation
         self._armed = True
         self._pending = None  # GLib source id of a scheduled activation
-        self._slider = None  # (root, Gtk.Range) being dragged by pressure
+        self._slider = None  # (root, widget) being dragged by pressure
         self.attach(window)
         window.connect("map", lambda *_: self.scan())
 
@@ -71,16 +72,16 @@ class PenClickBridge:
         # GTK got a genuine tip press: it will click the widget itself.
         self._cancel_pending()
         self._armed = False
-        self._slider = None
+        self._end_drag()
 
     def _on_proximity(self, gesture, x, y, root):
         ok, pressure = gesture.get_axis(Gdk.AxisUse.PRESSURE)
         if not ok or pressure <= TIP_OFF_PRESSURE:
             self._armed = True
-            self._slider = None
+            self._end_drag()
             return
         if self._slider is not None and self._slider[0] is root:
-            self._set_slider(root, self._slider[1], x)
+            self._drag(root, self._slider[1], x, y)
             return
         if self._armed and pressure >= TIP_ON_PRESSURE:
             self._armed = False
@@ -122,9 +123,9 @@ class PenClickBridge:
             if isinstance(widget, Gtk.Editable):
                 widget.grab_focus()
                 return True
-            if isinstance(widget, Gtk.Scale):
+            if isinstance(widget, Gtk.Scale) or hasattr(widget, "pen_drag"):
                 self._slider = (root, widget)
-                self._set_slider(root, widget, x)
+                self._drag(root, widget, x, y)
                 return True
             if isinstance(widget, Gtk.Button):
                 # activate() delays "clicked" ~250 ms (keyboard feedback);
@@ -135,6 +136,19 @@ class PenClickBridge:
                 return True
         # Pass 2: anything activatable (popover menu items).
         return any(widget.activate() for widget in chain)
+
+    def _drag(self, root, widget, x, y):
+        if isinstance(widget, Gtk.Scale):
+            self._set_slider(root, widget, x)
+            return
+        ok, point = root.compute_point(widget, Graphene.Point().init(x, y))
+        if ok:
+            widget.pen_drag(point.x, point.y)
+
+    def _end_drag(self):
+        if self._slider is not None and hasattr(self._slider[1], "pen_release"):
+            self._slider[1].pen_release()
+        self._slider = None
 
     @staticmethod
     def _set_slider(root, slider, x):

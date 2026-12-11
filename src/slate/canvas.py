@@ -4,7 +4,7 @@ import math
 import time
 
 import cairo
-from gi.repository import Gdk, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 from slate import stylus
 from slate.constants import (
@@ -71,13 +71,14 @@ class InfiniteCanvas(Gtk.DrawingArea):
       proximity mid-pan), the next press recovers instead of being ignored.
     """
 
-    def __init__(self, page, tools, on_changed, on_press=None, on_blocked=None):
+    def __init__(self, page, tools, on_changed, on_press=None, on_blocked=None, on_view=None):
         super().__init__()
         self.page = page
         self.tools = tools
         self.on_changed = on_changed  # called after any item/history change
         self.on_press = on_press  # called when any press/tap starts on the canvas
         self.on_blocked = on_blocked  # called on trying to edit a hidden layer
+        self.on_view = on_view  # called after pan, zoom, resize or content change
         self._text = None  # _TextEdit while typing
 
         self.set_hexpand(True)
@@ -198,6 +199,12 @@ class InfiniteCanvas(Gtk.DrawingArea):
         p.scale = new_scale
         p.offset_x = sx - wx * new_scale
         p.offset_y = sy - wy * new_scale
+        self.queue_draw()
+
+    def center_on(self, wx, wy):
+        p = self.page
+        p.offset_x = self.get_width() / 2.0 - wx * p.scale
+        p.offset_y = self.get_height() / 2.0 - wy * p.scale
         self.queue_draw()
 
     def zoom_center(self, factor):
@@ -806,6 +813,9 @@ class InfiniteCanvas(Gtk.DrawingArea):
                 self._cache_above = target.create_similar(cairo.Content.COLOR_ALPHA, width, height)
                 self._render_layers(cairo.Context(self._cache_above), above)
             self._cache_key = key
+            if self.on_view is not None:
+                # Not during the draw itself: widgets may not change mid-frame.
+                GLib.idle_add(lambda: self.on_view() or GLib.SOURCE_REMOVE)
         cr.set_source_surface(self._cache, 0, 0)
         cr.paint()
         live = self._live

@@ -88,6 +88,7 @@ Undo brings back a deleted layer.
 | Thinner / thicker stroke | Ctrl+[ / Ctrl+], or the slider in the floating toolbar |
 | Home | Ctrl+H |
 | Fullscreen | F11, or the button in the top bar |
+| Zoom buttons and minimap | Bottom right. Click the percentage for 100%; click or drag the minimap to move around |
 | Import / export open tabs | Ctrl+O / Ctrl+S |
 
 ## Code layout
@@ -99,6 +100,7 @@ Undo brings back a deleted layer.
 | `slate/home.py` | Home grid of canvases |
 | `slate/library.py` | On-disk canvas library |
 | `slate/layers.py` | Layers panel |
+| `slate/navigator.py` | Zoom toolbar and minimap |
 | `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |
 | `slate/floatbar.py` | Floating toolbar: tools, color dot, thickness slider |
 | `slate/toolopts.py` | Per-tool options bar |
