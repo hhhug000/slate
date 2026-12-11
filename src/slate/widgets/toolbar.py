@@ -21,12 +21,10 @@ PREVIEW_SIZE = 28
 
 
 class FloatingToolbar(Gtk.Box):
-    """Tools, one color dot and a thickness slider with a live preview dot.
+    """Tools, color dot and thickness slider.
 
-    Tool buttons are bound to the window's stateful "win.tool" action; the
-    slider writes ToolState.base_width directly. `on_tool_clicked(name)` runs
-    whenever a tool button is clicked, even if that tool is already active,
-    and with "color" for the color dot (it opens the matching options bar).
+    `on_tool_clicked(name)` runs on every click, including the active tool or
+    "color", to open the matching options.
     """
 
     def __init__(self, tools, on_tool_clicked=None):

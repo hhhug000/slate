@@ -3,7 +3,7 @@
 import os
 import time
 
-from gi.repository import Adw, Gtk, Pango
+from gi.repository import Adw, GLib, Gtk, Pango
 
 from slate.constants import BACKGROUND
 from slate.core.files import title_for
@@ -118,7 +118,6 @@ class HomeView(Gtk.Box):
                          width_request=THUMB_WIDTH, height_request=THUMB_HEIGHT)
         card = self._frame(plus, "New Page", "Blank canvas")
         card.connect("clicked", lambda _b: self.actions.new())
-        self.new_card = card
         return card
 
     def _browse_card(self):
@@ -137,7 +136,7 @@ class HomeView(Gtk.Box):
                           halign=Gtk.Align.END, valign=Gtk.Align.START, visible=False)
         overlay.add_overlay(check)
         folder = os.path.dirname(entry.path)
-        home = os.path.expanduser("~")
+        home = GLib.get_home_dir()
         if folder == home or folder.startswith(home + os.sep):
             folder = "~" + folder[len(home):]
         subtitle = f"{describe_time(entry.modified)} · {os.path.basename(folder) or folder}"

@@ -1,6 +1,7 @@
-"""Decoding images and rasterizing PDFs (GdkPixbuf, and Poppler if present)."""
+"""Decoding images and rasterizing PDFs (GDK, GdkPixbuf, and Poppler if present)."""
 
 import io
+import sys
 from collections import OrderedDict
 
 import cairo
@@ -18,6 +19,9 @@ MAX_PDF_PAGES = 200
 PDF_PIXELS_PER_POINT = 8.0 / 3.0  # 2 pixels per world unit
 PDF_MAX_SIDE = 3000
 CACHE_BYTES = 256 * 1024 * 1024
+# GDK's name for cairo's ARGB32, which is a native-endian 32-bit word.
+CAIRO_FORMAT = (Gdk.MemoryFormat.B8G8R8A8_PREMULTIPLIED if sys.byteorder == "little"
+                else Gdk.MemoryFormat.A8R8G8B8_PREMULTIPLIED)
 
 
 class MediaError(ValueError):
@@ -81,18 +85,22 @@ class _SurfaceCache:
 
     @staticmethod
     def _decode(data, level):
-        loader = GdkPixbuf.PixbufLoader()
-        loader.write(data)
-        loader.close()
-        pixbuf = loader.get_pixbuf()
-        if level:
-            pixbuf = pixbuf.scale_simple(max(1, pixbuf.get_width() >> level), max(1, pixbuf.get_height() >> level),
-                                         GdkPixbuf.InterpType.BILINEAR)
-        surface = cairo.ImageSurface(cairo.Format.ARGB32, pixbuf.get_width(), pixbuf.get_height())
-        cr = cairo.Context(surface)
-        Gdk.cairo_set_source_pixbuf(cr, pixbuf, 0, 0)
+        texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+        downloader = Gdk.TextureDownloader.new(texture)
+        downloader.set_format(CAIRO_FORMAT)
+        pixels, stride = downloader.download_bytes()
+        width, height = texture.get_width(), texture.get_height()
+        full = cairo.ImageSurface.create_for_data(bytearray(pixels.get_data()), cairo.Format.ARGB32,
+                                                  width, height, stride)
+        if not level:
+            return full
+        small = cairo.ImageSurface(cairo.Format.ARGB32, max(1, width >> level), max(1, height >> level))
+        cr = cairo.Context(small)
+        cr.scale(small.get_width() / width, small.get_height() / height)
+        cr.set_source_surface(full, 0, 0)
+        cr.get_source().set_filter(cairo.Filter.GOOD)
         cr.paint()
-        return surface
+        return small
 
 
 surfaces = _SurfaceCache()

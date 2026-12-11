@@ -1,14 +1,4 @@
-"""The things that can be on a canvas.
-
-Item types (all in world coordinates, all with an axis-aligned bounding
-box min_x/min_y/max_x/max_y used for culling and hit testing):
-
-  Stroke    freehand ink with per-point width
-  Line      straight line, optional arrowheads and dashes
-  Shape     rectangle / ellipse / triangle, optional fill
-  TextItem  a block of text (measured by the renderer)
-  ImageItem a pasted picture or an imported PDF page
-"""
+"""Canvas items, in world coordinates, each with a bounding box."""
 
 import math
 
@@ -29,12 +19,10 @@ class Item:
 
 
 class Stroke(Item):
-    """A freehand stroke in world coordinates.
+    """Freehand ink.
 
-    points: list of (x, y, width) with width in world units.
-    color:  (r, g, b, a); alpha < 1 is rendered as a flat translucent layer.
-    The axis-aligned bounding box (min_x, min_y, max_x, max_y) includes the
-    half line width so culling and hit testing never clip a thick stroke.
+    points: [(x, y, width)]; color: (r, g, b, a).
+    The bounding box includes half the line width.
     """
 
     __slots__ = ("points", "color", "min_x", "min_y", "max_x", "max_y", "_lod")
@@ -63,11 +51,7 @@ class Stroke(Item):
             self.max_y = y + r
 
     def points_for_scale(self, scale):
-        """Points decimated so consecutive samples are >= ~1 px apart on screen.
-
-        Cached per power-of-two zoom level, so zoomed-out views of dense
-        notebooks render a fraction of the original points.
-        """
+        """Fewer points when zoomed out, cached per power-of-two zoom level."""
         if len(self.points) <= 3 or scale >= 1.0:
             return self.points
         level = int(math.floor(math.log2(1.0 / scale)))
@@ -167,11 +151,9 @@ class Shape(Item):
 
 
 class TextItem(Item):
-    """Text with its top-left corner at (x, y); `size` is the font size.
+    """Text with its top-left at (x, y).
 
-    width/height are measured by the renderer (render.measure_text) and are
-    refreshed when the text is first laid out, since fonts differ between
-    machines.
+    The renderer re-measures it, since fonts differ between machines.
     """
 
     __slots__ = ("x", "y", "text", "size", "color", "width", "height",
@@ -192,11 +174,7 @@ class TextItem(Item):
 
 
 class ImageItem(Item):
-    """A picture with its top-left corner at (x, y).
-
-    `source` (images.ImageSource) is shared between copies. `paper` marks an
-    imported PDF page. Erasers leave images alone; remove them by selecting.
-    """
+    """A picture, or an imported PDF page if `paper`. `source` is shared by copies."""
 
     __slots__ = ("source", "x", "y", "width", "height", "pixel_width", "pixel_height", "paper",
                  "min_x", "min_y", "max_x", "max_y")

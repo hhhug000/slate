@@ -1,11 +1,11 @@
 """SlateApp: application object, accelerators and the entry point."""
 
-import os
 import sys
 
 from gi.repository import Adw, Gdk, Gio, Gtk
 
 from slate.pen import stylus
+from slate import paths
 from slate.constants import APP_ID
 from slate.widgets.style import CSS
 from slate.window import SlateWindow
@@ -47,10 +47,8 @@ class SlateApp(Adw.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
 
     def do_startup(self):
-        # Some desktops (KDE, for one) put the old GTK dark-mode switch in
-        # settings.ini, which libadwaita warns about. Turn it off for this app
-        # and ask for dark the supported way. This must happen before Adwaita
-        # starts, and it leaves the user's settings file alone.
+        # KDE writes GTK's old dark switch to settings.ini, which libadwaita
+        # warns about. Clear it (for this process) before Adwaita starts.
         settings = Gtk.Settings.get_default()
         wants_dark = bool(settings and settings.get_property("gtk-application-prefer-dark-theme"))
         if wants_dark:
@@ -65,7 +63,7 @@ class SlateApp(Adw.Application):
         )
         # Bundled icons (eraser tools) so they show up in every icon theme.
         icon_theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
-        icon_theme.add_search_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons"))
+        icon_theme.add_search_path(paths.icon_dir())
         for action, accels in self.ACCELS.items():
             self.set_accels_for_action(action, accels)
 

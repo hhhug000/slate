@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 RUN = os.environ.get("SLATE_UI_TESTS") == "1"
 
@@ -17,9 +18,9 @@ if RUN:
     import cairo
 
     from slate.app import SlateApp  # first: it selects the GTK version
+    from slate import paths
     from gi.repository import Gdk, Gio, Gtk
     from slate.core.files import read_notebook, write_atomic
-    from slate.core.model import ImageItem, Line, Shape, Stroke, TextItem
     from slate.core.geometry import bounds
     from slate.window import SlateWindow
     from tests.ui_driver import Driver, FakeDrag, descendants, pump
@@ -31,6 +32,11 @@ def setUpModule():
     global APP
     if not RUN:
         return
+    # A safety net: each test also redirects slate.paths. GLib reads these once.
+    scratch = tempfile.mkdtemp(prefix="slate-ui-xdg-")
+    unittest.addModuleCleanup(shutil.rmtree, scratch, True)
+    for name in ("XDG_DATA_HOME", "XDG_STATE_HOME"):
+        os.environ[name] = os.path.join(scratch, name)
     APP = SlateApp()
     APP.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
     APP.register(None)
@@ -55,8 +61,11 @@ class UiCase(unittest.TestCase):
         self.folder = os.path.realpath(tempfile.mkdtemp(prefix="slate-ui-"))
         self.addCleanup(shutil.rmtree, self.folder, True)
         # Never touch the real user's files.
-        for name in ("XDG_DATA_HOME", "XDG_STATE_HOME"):
-            os.environ[name] = os.path.join(self.folder, name)
+        for name, target in (("recent_file", self.path("state/recent.json")),
+                             ("old_library_dir", self.path("library"))):
+            patcher = mock.patch.object(paths, name, lambda target=target: target)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         # GTK only prints errors raised inside callbacks; make them fail the test.
         errors = []
         self.addCleanup(setattr, sys, "excepthook", sys.excepthook)
@@ -503,7 +512,7 @@ class FileTests(UiCase):
 
     def test_old_pages_move_to_a_chosen_folder(self):
         ui = self.ui
-        library = os.path.join(os.environ["XDG_DATA_HOME"], "slate", "library")
+        library = paths.old_library_dir()
         os.makedirs(library)
         write_atomic(os.path.join(library, "x.slate"),
                      b'{"format":"slate","version":4,"pages":[{"title":"Old","layers":[{"items":[]}]}]}')

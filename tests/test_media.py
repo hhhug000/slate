@@ -1,3 +1,4 @@
+import sys
 import unittest
 
 import cairo
@@ -41,6 +42,23 @@ class ImageTests(unittest.TestCase):
         raw = serialize_notebook([Page("P", [image()])])
         loaded = deserialize_notebook(raw)[0][0].items[0]
         self.assertEqual(loaded.source.data(), png())
+
+    def test_decoded_pixels_keep_color_and_transparency(self):
+        import io
+
+        surface = cairo.ImageSurface(cairo.Format.ARGB32, 8, 4)
+        cr = cairo.Context(surface)
+        cr.set_source_rgba(1.0, 0.5, 0.0, 0.5)  # asymmetric channels catch a swap
+        cr.paint()
+        out = io.BytesIO()
+        surface.write_to_png(out)
+        for level, size in ((0, (8, 4)), (1, (4, 2))):
+            decoded = media.surfaces.get(ImageSource.from_bytes(out.getvalue()), level)
+            self.assertEqual((decoded.get_width(), decoded.get_height()), size)
+            pixel = int.from_bytes(bytes(decoded.get_data()[:4]), sys.byteorder)
+            channels = [(pixel >> shift) & 0xFF for shift in (24, 16, 8, 0)]  # premultiplied A R G B
+            for got, expected in zip(channels, (128, 128, 64, 0)):
+                self.assertAlmostEqual(got, expected, delta=2)
 
     def test_prepare_image(self):
         data, width, height = media.prepare_image(png())

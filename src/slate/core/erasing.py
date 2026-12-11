@@ -39,11 +39,9 @@ def stroke_hit(stroke, x, y, radius):
 
 
 def _cut_polyline(points, centers, radius):
-    """Split a dense [(x, y, w)] polyline where eraser circles cover it.
+    """Split a dense [(x, y, w)] polyline into runs outside the eraser circles.
 
-    A point is dropped when its round cap would reach into a circle, so
-    the remaining pieces end at the eraser boundary. Returns point runs
-    with at least two points.
+    A point counts as inside when its round cap would reach into a circle.
     """
     runs, run = [], []
     for x, y, w in points:
@@ -73,13 +71,7 @@ def _densify(points, step):
 
 
 def erase_from_stroke(stroke, centers, radius):
-    """Cut the parts of `stroke` covered by eraser circles out of it.
-
-    centers: [(x, y)] eraser positions, radius in world units. Returns None
-    when the stroke is untouched, otherwise the remaining pieces (possibly
-    none). The stroke is resampled to radius/3 spacing first so cuts are
-    clean even where input points were far apart.
-    """
+    """The stroke's remaining pieces, or None if untouched."""
     if not any(stroke_hit(stroke, x, y, radius) for x, y in centers):
         return None
     if len(stroke.points) == 1:
@@ -160,10 +152,9 @@ def _erase_from_outline(shape, centers, radius):
 
 
 def erase_item(item, centers, radius):
-    """Pixel-erase `item`. None if untouched, else its replacement items.
+    """None if untouched, else the replacement items.
 
-    Freehand strokes, lines and unfilled shape outlines are cut; filled
-    shapes and text are removed whole when touched.
+    Filled shapes and text are removed whole.
     """
     if isinstance(item, ImageItem) or not any(item_hit(item, x, y, radius) for x, y in centers):
         return None

@@ -1,9 +1,6 @@
-"""One class per kind of drag.
+"""One class per kind of drag. Samples are (x, y, pressure, tilt) in screen pixels.
 
-A gesture is created when the pen or mouse goes down, receives movement, and
-is finished when it lifts. Positions arrive as screen "samples":
-(x, y, pressure, tilt). Anything being dragged out is drawn live by the
-gesture itself and only becomes part of the page in finish().
+Unfinished work is drawn by the gesture and only reaches the page in finish().
 """
 
 import math
@@ -74,11 +71,7 @@ class Pan(Gesture):
 
 
 class Freehand(Gesture):
-    """Pen and highlighter strokes, including hold-to-snap.
-
-    If the pointer rests for SNAP_HOLD_SECONDS and the stroke looks like a
-    shape, the stroke is swapped for the clean shape before it is lifted.
-    """
+    """Pen and highlighter strokes. Resting before lifting snaps to a shape."""
 
     def __init__(self, canvas, x, y, pressure, tilt):
         super().__init__(canvas)
@@ -255,11 +248,7 @@ class ShapeDrag(Gesture):
 
 
 class Erase(Gesture):
-    """Both erasers. The whole drag becomes a single undo step.
-
-    The stroke eraser removes items it touches. The pixel eraser cuts them,
-    keeping the parts outside the circle. Neither touches pictures.
-    """
+    """Both erasers: one undo step per drag. Neither touches pictures."""
 
     is_erasing = True
 

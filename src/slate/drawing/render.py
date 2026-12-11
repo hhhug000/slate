@@ -14,14 +14,11 @@ TINT_ALPHA = 0.22  # fill opacity for "tint" shapes
 
 
 def draw_stroke(cr, stroke, scale=1.0):
-    """Render a variable-width stroke as smooth quadratic curves.
+    """Draw a variable-width stroke as quadratic curves through point midpoints.
 
-    The path runs through the midpoints of consecutive input points with
-    each input point as the control point, turning dense stylus samples into
-    a smooth curve. A new sub-path starts only when the width drifts by more
-    than WIDTH_TOLERANCE, which keeps cairo stroke() calls low. Translucent
-    (tilted) strokes are composited as one layer so overlapping round caps
-    do not create darker beads. Expects round caps/joins on `cr`.
+    A new sub-path starts only when the width drifts past WIDTH_TOLERANCE.
+    Translucent strokes are composited as one group so overlapping caps don't
+    darken. Expects round caps and joins.
     """
     pts = stroke.points_for_scale(scale)
     r, g, b, a = stroke.color
@@ -91,11 +88,7 @@ def draw_stroke(cr, stroke, scale=1.0):
 
 
 def draw_dot_grid(cr, width, height, offset_x, offset_y, scale):
-    """Dot grid in screen space at a world-aligned spacing.
-
-    Spacing doubles/halves by powers of two while zooming so on-screen
-    density stays between GRID_MIN_PX and 4 * GRID_MIN_PX.
-    """
+    """Screen-space dots; world spacing doubles or halves to keep density steady."""
     spacing_world = GRID_WORLD_SPACING
     spacing = spacing_world * scale
     while spacing < GRID_MIN_PX:

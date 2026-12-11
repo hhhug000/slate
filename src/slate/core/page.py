@@ -1,11 +1,7 @@
 """Layers, pages and undo/redo.
 
-A Page is one infinite canvas: a stack of Layers, where the user's view of
-it is, and the history of changes. `page.items` is always the *selected*
-layer's list, so drawing, erasing and clearing can only affect that layer.
-
-Each undo step is a small change object that knows how to apply itself in
-both directions. Renaming and hiding layers are not undoable.
+`page.items` is the selected layer's list, so editing it can't touch others.
+Renaming and hiding layers are not undoable.
 """
 
 
@@ -109,19 +105,12 @@ class Page:
         """Every item on screen, bottom layer first."""
         return [item for layer in self.layers if layer.visible for item in layer.items]
 
-    def all_items(self):
-        return [item for layer in self.layers for item in layer.items]
-
     def has_items(self):
         return any(layer.items for layer in self.layers)
 
     # ----- changing items -------------------------------------------------------
-    #
-    # add_item() and set_items() are complete, undoable edits.
-    #
-    # An eraser drag or text edit changes items many times but should undo in
-    # one step: it uses remove_item / insert_item / replace_item (no history)
-    # and then calls record_removals() or record_replacement() once.
+    # add_item() and set_items() record undo. remove/insert/replace_item don't:
+    # follow them with record_removals() or record_replacement().
 
     def add_item(self, item):
         self.items.append(item)

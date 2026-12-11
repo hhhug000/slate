@@ -1,7 +1,4 @@
-"""The Select tool, and the edits that work on a selection (or paste into one).
-
-Selected items always belong to the selected layer.
-"""
+"""The Select tool and clipboard-style edits, all within the selected layer."""
 
 import math
 import time
@@ -21,10 +18,8 @@ PASTE_OFFSET_PX = 24.0
 
 
 class Lasso(Gesture):
-    """Drawing a loop around things.
-
-    `under` is the PDF page the press landed on, if any. It is selected when
-    the loop catches nothing. That covers taps, however much a pen wobbles.
+    """A selection loop. If it catches nothing, selects `under` (a PDF page),
+    so a wobbly pen tap still works.
     """
 
     def __init__(self, canvas, wx, wy, under=None):

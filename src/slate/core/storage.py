@@ -1,11 +1,7 @@
-"""Reading and writing .slate notebooks (JSON). No GTK imports.
+"""The .slate JSON format.
 
-Version 4 adds images, embedded as base64. (Earlier builds kept them in a
-separate folder; pass an images.Assets as `assets` to read those.)
-
-Version 3 stores each page as a list of "layers" (bottom first), each with
-a name, visibility and "items". Version 2 ("items" on the page) and version
-1 ("strokes", no type) files are still read as a single layer.
+Versions: 4 embeds images; 3 added layers; 1 ("strokes") and 2 ("items") load
+as a single layer.
 """
 
 import base64

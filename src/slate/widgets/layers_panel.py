@@ -1,8 +1,4 @@
-"""Layers panel: floating list of the current canvas's layers.
-
-Everything is a plain button, so it works with pen taps. The panel only
-reports intent; SlateWindow applies changes to the page.
-"""
+"""Floating list of layers. Plain buttons, so pen taps work."""
 
 from gi.repository import Gtk, Pango
 

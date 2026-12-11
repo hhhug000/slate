@@ -1,9 +1,7 @@
-"""Drawing one frame of the canvas.
+"""Drawing a frame.
 
-Finished items are cached in two bitmaps: the background plus layers up to
-the selected one, and the layers above it. While you draw, only the live
-item is repainted, sandwiched between them so it appears in its own layer.
-The cache is rebuilt when the page, view, window size or hidden items change.
+Finished items are cached as two bitmaps, below and above the selected layer,
+so only the live item is repainted while drawing.
 """
 
 import math

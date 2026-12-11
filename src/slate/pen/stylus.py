@@ -1,8 +1,4 @@
-"""Turning GDK pen/mouse events into drawing samples.
-
-A sample is (x, y, pressure, tilt) in widget coordinates, with pressure in
-0..1 and tilt as a 0..1 "beyond normal grip" amount (see tilt_amount).
-"""
+"""Reading samples (x, y, pressure, tilt) from GDK gestures and events."""
 
 import math
 import sys
@@ -116,11 +112,7 @@ def samples_from_coords(coords, dx=0.0, dy=0.0):
 
 
 def gesture_backlog(gesture):
-    """Coalesced intermediate samples from Gtk.GestureStylus.get_backlog().
-
-    GTK already translates backlog coordinates into widget space. Reading
-    them keeps fast handwriting curved instead of polygonal.
-    """
+    """Coalesced samples, already in widget coordinates."""
     try:
         ok, backlog = gesture.get_backlog()
     except (TypeError, ValueError):

@@ -17,7 +17,8 @@ Read this once, then each module's docstring.
                        core/            data and files, no GTK at all
 
     constants.py (tuning values) and tools.py (current tool and options)
-    are shared by everything above core/.
+    are shared by everything above core/. paths.py (XDG folders, via GLib)
+    is used by app.py and window/, which pass the paths into core/.
 ```
 
 A folder may only import from folders below it. `tests/test_architecture.py`

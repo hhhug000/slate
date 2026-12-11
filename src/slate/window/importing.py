@@ -1,7 +1,4 @@
-"""Opening files, and adding pictures and PDFs to a page.
-
-Open dialog, paste and drag-and-drop all end up in insert().
-"""
+"""Open, paste and drag-and-drop of pictures and PDFs."""
 
 import cairo
 from gi.repository import Adw, Gdk, GLib, Graphene, Gtk

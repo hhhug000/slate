@@ -1,10 +1,4 @@
-"""Builds the window's widgets and stores the ones needed later on it.
-
-    header bar
-    tab bar
-    stack ── "editor": the tabbed canvases, with floating panels on top
-          └─ "home":   the grid of recent files
-"""
+"""Builds the widgets and stores the ones needed later on the window."""
 
 from gi.repository import Adw, Gio, Gtk
 

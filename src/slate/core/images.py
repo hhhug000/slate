@@ -1,8 +1,4 @@
-"""Image bytes. No GTK imports.
-
-Images are embedded in .slate files. `Assets` only reads the separate image
-folder that earlier versions used, so those canvases can be converted.
-"""
+"""Embedded picture bytes. `Assets` only reads the old library's image folder."""
 
 import base64
 import hashlib

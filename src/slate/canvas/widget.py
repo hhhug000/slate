@@ -1,15 +1,8 @@
-"""InfiniteCanvas: a pannable, zoomable drawing surface showing one Page.
+"""InfiniteCanvas: a pannable, zoomable view of one Page.
 
-Two coordinate systems are used everywhere:
+screen = world * page.scale + page.offset
 
-    world   where things are on the infinite page
-    screen  widget pixels:  screen = world * page.scale + page.offset
-
-The canvas keeps at most one *gesture* running (see gestures.py). It starts
-one when input.py reports a press, according to the current tool.
-
-The canvas doesn't know about the window. It reports back through `host`,
-an object with: canvas_changed(), canvas_pressed(), selection_changed(),
+`host` receives canvas_changed(), canvas_pressed(), selection_changed(),
 layer_blocked() and view_changed().
 """
 

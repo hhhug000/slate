@@ -1,8 +1,4 @@
-"""Tool options bar: per-tool settings that slide up above the floating toolbar.
-
-It appears when a tool button is clicked and hides again when the user
-clicks or taps anywhere else (see SlateWindow._on_any_press).
-"""
+"""Per-tool settings that slide up above the floating toolbar."""
 
 import math
 

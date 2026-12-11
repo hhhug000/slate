@@ -1,17 +1,7 @@
-"""Pen-tap activation for UI widgets when the pen tip never sends a click.
+"""Lets a pen press buttons when its tip sends no click (see canvas/input.py).
 
-Some driver/compositor setups (notably the official XP-Pen driver on KDE
-Wayland, which reports the pen tip as a mouse-button press on a tablet
-tool) never deliver a tip press to GTK. The pen moves and reports pressure,
-but buttons, tabs and menus cannot be clicked.
-
-PenClickBridge watches pen pressure on the window and its popovers. When
-pressure rises past TIP_ON_PRESSURE it waits briefly; if GTK delivers a real
-press in that time nothing else happens, otherwise the widget under the pen
-is activated (buttons, toggles, menu items, tabs, entries). Sliders and
-widgets with a pen_drag(x, y) method (the minimap) follow the pen while
-pressure stays up, so they can be dragged.
-Canvases are skipped: they run their own pressure-tip fallback.
+When pressure rises and no real press follows, the widget under the pen is
+activated. Sliders and widgets with pen_drag(x, y) can be dragged.
 """
 
 from gi.repository import Adw, Gdk, GLib, Graphene, Gtk
@@ -48,11 +38,8 @@ class PenClickBridge:
             return
         root._pen_clicks_attached = True
         gesture = Gtk.GestureStylus()
-        # Bubble phase (the default), never capture: GestureStylus marks
-        # every pen event as handled, so a capture-phase gesture here would
-        # swallow all pen input before the canvas sees it. In bubble phase
-        # the canvas's own stylus gesture handles (and stops) its events,
-        # and only pen events over ordinary widgets reach this gesture.
+        # Never capture phase: GestureStylus marks every pen event handled,
+        # which would starve the canvas of pen input.
         gesture.set_propagation_phase(Gtk.PropagationPhase.BUBBLE)
         gesture.connect("proximity", self._on_proximity, root)
         gesture.connect("down", self._on_real_down)

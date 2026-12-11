@@ -1,22 +1,16 @@
-"""Turning pen, mouse, touchpad and keyboard events into canvas gestures.
+"""Pen, mouse, touchpad and keyboard events.
 
-Pen and mouse share one pipeline: begin(), move(), end(). Whichever source
-sees a press first *owns* it until release.
+Whichever source sees a press first owns it until release:
 
-* STYLUS (Gtk.GestureStylus) is a tablet pen reported properly: pressure,
-  tilt, coalesced "backlog" points and the eraser end.
-* DRAG (Gtk.GestureDrag, primary button) is the mouse, and also a pen if the
-  stylus gesture doesn't pick up the press. If the stylus fires afterwards
-  for the same press, ownership moves to it.
-* MIDDLE (middle or right button, including pen side buttons) pans.
-* TIP is the "pressure-tip" fallback. Some setups (the official XP-Pen
-  driver on KDE Wayland) never deliver a pen-tip press to GTK: the pen only
-  hovers. Hover events still carry pressure, so a stroke starts when pressure
-  rises above TIP_ON_PRESSURE and ends below TIP_OFF_PRESSURE. It re-arms only
-  after the pen has been lifted.
+* STYLUS: a pen reported properly (pressure, tilt, backlog, eraser end).
+* DRAG: the mouse, or a pen the stylus gesture missed. A later stylus event
+  for the same press takes over.
+* MIDDLE: middle or right button (including pen side buttons); pans.
+* TIP: some setups (XP-Pen driver on KDE Wayland) never deliver a tip press,
+  so strokes start and end from hover pressure. It re-arms only after the pen
+  has lifted.
 
-If the owner's release never arrives (a pen leaving range mid-drag), the
-next press finishes the old gesture instead of being ignored.
+A press whose release never arrived is finished by the next one.
 """
 
 import math

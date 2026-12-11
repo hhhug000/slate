@@ -1,8 +1,4 @@
-"""Every "win.*" action: what menus, buttons and keyboard shortcuts trigger.
-
-To add a command: add a line here, a shortcut in app.py if wanted, and a
-button or menu entry in layout.py that names "win.<action>".
-"""
+"""The "win.*" actions behind menus, buttons and shortcuts."""
 
 from gi.repository import Gio, GLib
 

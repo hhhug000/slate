@@ -1,8 +1,5 @@
-"""Copy and paste.
-
-Copied canvas items are kept inside Slate (shared by all tabs). Pasting also
-accepts pictures, image files and PDFs copied from other apps; whichever was
-copied most recently wins.
+"""Copy and paste. Items stay inside Slate; pictures and PDFs can come from
+other apps, and whichever was copied last wins.
 """
 
 from gi.repository import Gdk, Gio, GLib

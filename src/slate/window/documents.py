@@ -1,9 +1,4 @@
-"""Which file each tab is saved in, and keeping those files up to date.
-
-A new page has no file until the user picks one. From then on it is written
-automatically shortly after each change. Anything that would be lost by
-closing a tab or quitting is asked about first.
-"""
+"""Opening, saving, autosave, and asking before unsaved work would be lost."""
 
 import os
 

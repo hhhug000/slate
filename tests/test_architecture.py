@@ -7,14 +7,14 @@ import unittest
 SOURCE = os.path.join(os.path.dirname(__file__), "..", "src", "slate")
 
 # Which parts of Slate each part may import from (besides itself).
-SHARED = {"constants", "tools"}
+SHARED = {"constants", "tools"}  # and paths, for the window
 ALLOWED = {
     "core": {"constants"},
     "drawing": {"core"},
     "pen": set(),
     "canvas": {"core", "drawing", "pen"},
     "widgets": {"core", "drawing"},
-    "window": {"core", "drawing", "pen", "canvas", "widgets", "__init__"},
+    "window": {"core", "drawing", "pen", "canvas", "widgets", "paths", "__init__"},
 }
 
 
@@ -47,9 +47,10 @@ class ArchitectureTests(unittest.TestCase):
                 if module != "slate" and not module.startswith("slate."):
                     continue
                 parts = module.split(".")[1:] or names
-                target = parts[0] if parts[0] != "__version__" else "__init__"
                 allowed = ALLOWED[layer] | {layer} | (SHARED if layer != "core" else set())
-                self.assertIn(target, allowed, f"{path} must not import {module}")
+                for part in parts if module == "slate" else parts[:1]:
+                    target = "__init__" if part == "__version__" else part
+                    self.assertIn(target, allowed, f"{path} must not import slate.{part}")
 
     def test_core_is_free_of_gtk(self):
         for path, tree in modules():

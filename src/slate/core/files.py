@@ -1,9 +1,5 @@
-"""Canvas files chosen by the user, the recent-files list, and migration of
-canvases from the old automatic library. No GTK imports.
-
-Each canvas is one self-contained .slate file (pictures and PDF pages are
-embedded) wherever the user put it. Slate only remembers recently used paths,
-in $XDG_STATE_HOME/slate/recent.json.
+"""Saving .slate files, the recent-files list, and converting canvases from the
+old hidden library.
 """
 
 import json
@@ -15,10 +11,6 @@ from slate.core.images import Assets
 from slate.core.storage import deserialize_notebook, serialize_notebook
 
 MAX_RECENT = 60
-
-
-def _xdg(variable, *fallback):
-    return os.environ.get(variable) or os.path.join(os.path.expanduser("~"), *fallback)
 
 
 def title_for(path):
@@ -74,11 +66,7 @@ class ChangedOnDisk(OSError):
 
 
 class Document:
-    """Where one open canvas is saved, and whether it needs saving.
-
-    Without a path nothing is written until the user picks one. With a path,
-    save() keeps the file up to date.
-    """
+    """A page and the file it is saved to. Without a path nothing is written."""
 
     def __init__(self, page, path=None):
         self.page = page
@@ -151,8 +139,8 @@ class Entry:
 class Recent:
     """Most recently used files first, plus the folder last saved into."""
 
-    def __init__(self, state_file=None):
-        self.state_file = state_file or os.path.join(_xdg("XDG_STATE_HOME", ".local", "state"), "slate", "recent.json")
+    def __init__(self, state_file):
+        self.state_file = state_file
         self._cache = {}  # path -> (stamp, Entry)
         self.paths, self.folder = [], None
         try:
@@ -208,8 +196,8 @@ class Recent:
 class OldLibrary:
     """Canvases from earlier versions, which stored pictures separately."""
 
-    def __init__(self, directory=None):
-        self.directory = directory or os.path.join(_xdg("XDG_DATA_HOME", ".local", "share"), "slate", "library")
+    def __init__(self, directory):
+        self.directory = directory
 
     def files(self):
         try:

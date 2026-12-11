@@ -144,7 +144,7 @@ class Navigator(Gtk.Box):
             bar.append(btn)
             return btn
 
-        self.zoom_out = button("Zoom out (Ctrl+-)", "win.zoom-out", icon_name="zoom-out-symbolic")
+        button("Zoom out (Ctrl+-)", "win.zoom-out", icon_name="zoom-out-symbolic")
         self.level = button("Reset to 100%", "win.zoom-100", label="100%", width_request=64)
         self.zoom_in = button("Zoom in (Ctrl++)", "win.zoom-in", icon_name="zoom-in-symbolic")
         bar.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))

@@ -1,8 +1,4 @@
-"""Typing text on the canvas.
-
-While an existing TextItem is edited it is lifted off the page and drawn by
-the editor; commit() puts the result back as one undo step.
-"""
+"""Typing on the canvas. Edited text is lifted off the page until commit()."""
 
 from gi.repository import Gdk, GLib, Pango
 

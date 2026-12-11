@@ -1,14 +1,10 @@
-"""SlateWindow: the tabs, switching between Home and the editor, the keyboard.
-
-Larger jobs live in their own objects (see this package's __init__), each
-given the window. The window is also the "host" every canvas reports to.
-"""
+"""SlateWindow: tabs, views and keyboard. It is also each canvas's host."""
 
 import os
 
 from gi.repository import Adw, Gdk, GLib, Gtk
 
-from slate import __version__
+from slate import __version__, paths
 from slate.canvas import InfiniteCanvas
 from slate.core.files import Document, OldLibrary, Recent, title_for
 from slate.core.page import Page
@@ -29,8 +25,8 @@ class SlateWindow(Adw.ApplicationWindow):
         super().__init__(application=app, title="Slate")
         self.set_default_size(1280, 820)
         self.tools = ToolState()
-        self.recent = Recent()
-        self.old_library = OldLibrary()
+        self.recent = Recent(paths.recent_file())
+        self.old_library = OldLibrary(paths.old_library_dir())
         self.menu_tab = None  # the tab last right-clicked
         self._hidden_layer_toast = None
 
@@ -332,5 +328,5 @@ class SlateWindow(Adw.ApplicationWindow):
             application_icon="accessories-text-editor",
             version=__version__,
             comments="An infinite whiteboard for teaching with a drawing tablet.",
-            license_type=Gtk.License.GPL_3_0,
+            license_type=Gtk.License.APACHE_2_0,
         ).present(self)
