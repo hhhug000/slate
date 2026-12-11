@@ -7,6 +7,7 @@ box min_x/min_y/max_x/max_y used for culling and hit testing):
   Line      straight line, optional arrowheads and dashes
   Shape     rectangle / ellipse / triangle, optional fill
   TextItem  a block of text (measured by the renderer)
+  ImageItem a pasted picture or an imported PDF page
 """
 
 import math
@@ -190,6 +191,26 @@ class TextItem(Item):
         self.max_x, self.max_y = self.x + width, self.y + height
 
 
+class ImageItem(Item):
+    """A picture with its top-left corner at (x, y).
+
+    `source` (images.ImageSource) is shared between copies. `paper` marks an
+    imported PDF page. Erasers leave images alone; remove them by selecting.
+    """
+
+    __slots__ = ("source", "x", "y", "width", "height", "pixel_width", "pixel_height", "paper",
+                 "min_x", "min_y", "max_x", "max_y")
+
+    def __init__(self, source, x, y, width, height, pixel_width, pixel_height, paper=False):
+        self.source = source
+        self.x, self.y = x, y
+        self.width, self.height = width, height
+        self.pixel_width, self.pixel_height = pixel_width, pixel_height
+        self.paper = paper
+        self.min_x, self.min_y = x, y
+        self.max_x, self.max_y = x + width, y + height
+
+
 def _dist_sq_point_segment(px, py, ax, ay, bx, by):
     dx, dy = bx - ax, by - ay
     length_sq = dx * dx + dy * dy
@@ -347,7 +368,7 @@ def erase_item(item, centers, radius):
     Freehand strokes, lines and unfilled shape outlines are cut; filled
     shapes and text are removed whole when touched.
     """
-    if not any(item_hit(item, x, y, radius) for x, y in centers):
+    if isinstance(item, ImageItem) or not any(item_hit(item, x, y, radius) for x, y in centers):
         return None
     if isinstance(item, Stroke):
         return erase_from_stroke(item, centers, radius)

@@ -11,6 +11,7 @@ import time
 import uuid
 
 from slate.constants import FILE_FORMAT, FILE_VERSION
+from slate.images import Assets
 from slate.storage import deserialize_notebook, page_to_dict
 
 
@@ -32,6 +33,7 @@ class Library:
     def __init__(self, directory=None):
         self.directory = directory or default_directory()
         self._cache = {}  # id -> (mtime_ns, size, Entry)
+        self.assets = Assets(os.path.join(self.directory, "assets"))
 
     @staticmethod
     def new_id():
@@ -43,7 +45,7 @@ class Library:
     def _read(self, canvas_id):
         with open(self.path(canvas_id), "rb") as handle:
             raw = handle.read()
-        pages, _selected = deserialize_notebook(raw)
+        pages, _selected = deserialize_notebook(raw, self.assets)
         modified = json.loads(raw).get("modified", 0)
         return Entry(canvas_id, pages[0], float(modified) if isinstance(modified, (int, float)) else 0.0)
 
@@ -82,7 +84,7 @@ class Library:
             "version": FILE_VERSION,
             "modified": modified,
             "selected": 0,
-            "pages": [page_to_dict(page, overrides)],
+            "pages": [page_to_dict(page, overrides, self.assets)],
         }
         os.makedirs(self.directory, exist_ok=True)
         target = self.path(canvas_id)

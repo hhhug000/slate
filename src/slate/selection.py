@@ -1,6 +1,6 @@
 """Geometry for selecting, moving and resizing items. No GTK imports."""
 
-from slate.model import Line, Shape, Stroke, TextItem, item_hit
+from slate.model import ImageItem, Line, Shape, Stroke, TextItem, item_hit
 
 
 def bounds(items):
@@ -64,4 +64,7 @@ def transform_item(item, factor=1.0, origin=(0.0, 0.0), dx=0.0, dy=0.0):
     if isinstance(item, TextItem):
         return TextItem(item.color, fx(item.x), fy(item.y), item.text, item.size * factor,
                         item.width * factor, item.height * factor)
+    if isinstance(item, ImageItem):
+        return ImageItem(item.source, fx(item.x), fy(item.y), item.width * factor, item.height * factor,
+                         item.pixel_width, item.pixel_height, item.paper)
     raise TypeError(f"cannot transform {type(item).__name__}")

@@ -1,14 +1,19 @@
 """Reading and writing .slate notebooks (JSON). No GTK imports.
 
+Version 4 adds images, embedded as base64 or, in the library, referring to
+an asset file by hash (pass an images.Assets as `assets`).
+
 Version 3 stores each page as a list of "layers" (bottom first), each with
 a name, visibility and "items". Version 2 ("items" on the page) and version
 1 ("strokes", no type) files are still read as a single layer.
 """
 
+import base64
 import json
 
 from slate.constants import FILE_FORMAT, FILE_VERSION, MAX_SCALE, MIN_SCALE
-from slate.model import FILL_MODES, SHAPE_KINDS, Layer, Line, Page, Shape, Stroke, TextItem
+from slate.images import ImageSource
+from slate.model import FILL_MODES, SHAPE_KINDS, ImageItem, Layer, Line, Page, Shape, Stroke, TextItem
 
 
 def _r(value, digits=2):
@@ -28,7 +33,40 @@ def _color_from(data):
     return tuple(min(1.0, max(0.0, float(c))) for c in color)
 
 
-def item_to_dict(item):
+def _image_to_dict(item, assets):
+    entry = {
+        "type": "image",
+        "at": [_r(item.x), _r(item.y)],
+        "extent": [_r(item.width), _r(item.height)],
+        "pixels": [item.pixel_width, item.pixel_height],
+        "paper": item.paper,
+    }
+    try:
+        if assets is not None:
+            assets.put(item.source)
+            entry["asset"] = item.source.digest
+        else:
+            entry["data"] = base64.b64encode(item.source.data()).decode("ascii")
+    except FileNotFoundError:
+        entry["asset"] = item.source.digest  # missing: keep the reference, don't drop the item
+    return entry
+
+
+def _image_from_dict(data, assets):
+    if "data" in data:
+        source = ImageSource.from_bytes(base64.b64decode(data["data"], validate=True))
+    elif assets is not None:
+        source = assets.get(str(data["asset"]))
+    else:
+        source = ImageSource(str(data["asset"]))
+    (x, y), (w, h), (pw, ph) = data["at"], data["extent"], data["pixels"]
+    return ImageItem(source, float(x), float(y), _positive(w), _positive(h), int(_positive(pw)),
+                     int(_positive(ph)), bool(data.get("paper")))
+
+
+def item_to_dict(item, assets=None):
+    if isinstance(item, ImageItem):
+        return _image_to_dict(item, assets)
     if isinstance(item, Stroke):
         return {
             "type": "stroke",
@@ -76,8 +114,10 @@ def _positive(value):
     return value
 
 
-def item_from_dict(data):
+def item_from_dict(data, assets=None):
     kind = data.get("type", "stroke")
+    if kind == "image":
+        return _image_from_dict(data, assets)
     color = _color_from(data)
     if kind == "stroke":
         points = [(float(p[0]), float(p[1]), max(0.01, float(p[2]))) for p in data["points"]]
@@ -105,7 +145,7 @@ def item_from_dict(data):
     raise ValueError(f"unknown item type {kind!r}")
 
 
-def page_to_dict(page, overrides=None):
+def page_to_dict(page, overrides=None, assets=None):
     """`overrides` maps a Layer to the item list to write instead of its own."""
     overrides = overrides or {}
     return {
@@ -116,30 +156,30 @@ def page_to_dict(page, overrides=None):
             {
                 "name": layer.name,
                 "visible": layer.visible,
-                "items": [item_to_dict(item) for item in overrides.get(layer, layer.items)],
+                "items": [item_to_dict(item, assets) for item in overrides.get(layer, layer.items)],
             }
             for layer in page.layers
         ],
     }
 
 
-def _items_from(raw_items):
+def _items_from(raw_items, assets=None):
     items = []
     for raw in raw_items:
         try:
-            items.append(item_from_dict(raw))
+            items.append(item_from_dict(raw, assets))
         except (KeyError, TypeError, ValueError, IndexError, AttributeError):
             continue  # skip a corrupt item rather than losing the notebook
     return items
 
 
-def page_from_dict(data, fallback_title):
+def page_from_dict(data, fallback_title, assets=None):
     view = data.get("view") or {}
     scale = float(view.get("scale", 1.0))
     if not MIN_SCALE <= scale <= MAX_SCALE:
         scale = 1.0
     layers = [
-        Layer(str(raw.get("name") or f"Layer {n}"), _items_from(raw.get("items", [])),
+        Layer(str(raw.get("name") or f"Layer {n}"), _items_from(raw.get("items", []), assets),
               raw.get("visible", True) is not False)
         for n, raw in enumerate(data.get("layers") or [], start=1)
         if isinstance(raw, dict)
@@ -162,7 +202,7 @@ def serialize_notebook(pages, selected_index=0):
     return json.dumps(doc, separators=(",", ":")).encode("utf-8")
 
 
-def deserialize_notebook(raw_bytes):
+def deserialize_notebook(raw_bytes, assets=None):
     """Returns (pages, selected_index). Raises ValueError on invalid files."""
     try:
         doc = json.loads(raw_bytes.decode("utf-8"))
@@ -179,7 +219,7 @@ def deserialize_notebook(raw_bytes):
     raw_pages = doc.get("pages")
     if not isinstance(raw_pages, list):
         raise ValueError("notebook has no pages")
-    pages = [page_from_dict(p, f"Page {i + 1}") for i, p in enumerate(raw_pages) if isinstance(p, dict)]
+    pages = [page_from_dict(p, f"Page {i + 1}", assets) for i, p in enumerate(raw_pages) if isinstance(p, dict)]
     if not pages:
         pages = [Page("Page 1")]
     selected = doc.get("selected", 0)

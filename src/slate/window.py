@@ -1,16 +1,18 @@
 """SlateWindow: home grid, tabs of infinite pages, autosave and import/export."""
 
 import cairo
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gtk
 
 from slate import __version__
 from slate.canvas import InfiniteCanvas
 from slate.export import NothingToExport, pdf_bytes, png_bytes
 from slate.floatbar import FloatingToolbar
 from slate.home import HomeView
+from slate.images import ImageSource
 from slate.layers import LayersPanel
 from slate.library import Document, Library
-from slate.model import Page
+from slate.media import MediaError, PdfDocument, prepare_image
+from slate.model import ImageItem, Page
 from slate.navigator import Navigator
 from slate.toolopts import ToolOptions
 from slate.penclick import PenClickBridge
@@ -31,6 +33,9 @@ class SlateWindow(Adw.ApplicationWindow):
         self._autosave_source = None
         self._hidden_toast = None
         self.clipboard = []  # copied canvas items, shared by all pages
+        self._system_is_newer = False  # another app copied something after us
+        self._system_clipboard = self.get_clipboard()
+        self._system_clipboard.connect("changed", self._on_system_clipboard)
         self._close_confirmed = False
         self._menu_page = None
 
@@ -168,6 +173,11 @@ class SlateWindow(Adw.ApplicationWindow):
         self.stack.add_named(canvas_area, "editor")
         self.stack.add_named(self.home, "home")
         self.toasts = Adw.ToastOverlay(child=self.stack)
+        # Drop pictures, PDFs or notebooks anywhere below the tab bar.
+        drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        drop.set_gtypes([Gdk.Texture, Gdk.FileList])
+        drop.connect("drop", self._on_drop)
+        self.stack.add_controller(drop)
 
         toolbar_view = Adw.ToolbarView()
         toolbar_view.add_top_bar(header)
@@ -664,7 +674,7 @@ class SlateWindow(Adw.ApplicationWindow):
     def _update_selection_bar(self):
         canvas = self.current_canvas()
         selected = bool(canvas and canvas.selection)
-        can_paste = bool(canvas and self.clipboard)
+        can_paste = bool(canvas and (self.clipboard or self._system_has_media()))
         # Also offered with the Select tool and something copied, so the pen can paste.
         self.selection_bar.set_reveal_child(selected or (can_paste and self.tools.tool == "select"))
         for name in ("copy", "duplicate", "delete-selection"):
@@ -679,17 +689,215 @@ class SlateWindow(Adw.ApplicationWindow):
         if not items:
             return
         self.clipboard = items
+        # Take over the system clipboard so an older picture there isn't pasted instead.
+        marker = Gdk.ContentProvider.new_for_bytes("application/x-slate-items", GLib.Bytes.new(b"1"))
+        self._system_clipboard.set_content(marker)
+        self._system_is_newer = False
         self._update_selection_bar()
         what = "1 item" if len(items) == 1 else f"{len(items)} items"
         self.toasts.add_toast(Adw.Toast(title=f"Copied {what}", timeout=2))
 
     def paste(self):
+        """Paste Slate items, or pictures and PDFs copied from another app."""
         canvas = self.current_canvas()
-        if canvas is None or not self.clipboard:
+        if canvas is None:
             return
-        # Switch to Select so the pasted items can be moved straight away.
+        clipboard = self._system_clipboard
+        formats = clipboard.get_formats()
+        ours = formats.contain_mime_type("application/x-slate-items")
+        if not ours and self._system_has_media() and (self._system_is_newer or not self.clipboard):
+            at = canvas.hover_point()  # where the pointer is now, not when the data arrives
+            if self._system_has_files():
+                clipboard.read_value_async(Gdk.FileList, GLib.PRIORITY_DEFAULT, None,
+                                           self._on_files_pasted, (canvas, at))
+            elif formats.contain_mime_type("application/pdf"):
+                clipboard.read_async(["application/pdf"], GLib.PRIORITY_DEFAULT, None,
+                                     self._on_pdf_pasted, (canvas, at))
+            else:
+                clipboard.read_texture_async(None, self._on_texture_pasted, (canvas, at))
+        elif self.clipboard:
+            # Switch to Select so the pasted items can be moved straight away.
+            self.activate_action("win.tool", GLib.Variant("s", "select"))
+            canvas.paste_items(self.clipboard)
+
+    def _on_system_clipboard(self, clipboard):
+        if not clipboard.is_local():
+            self._system_is_newer = True
+        self._update_selection_bar()
+
+    def _system_has_files(self):
+        # Other apps advertise mime types only; add what GTK can decode them to.
+        formats = self._system_clipboard.get_formats().union_deserialize_gtypes()
+        return formats.contain_gtype(Gdk.FileList)
+
+    def _system_has_media(self):
+        mime_types = self._system_clipboard.get_formats().get_mime_types() or []
+        if any(m.startswith("image/") or m == "application/pdf" for m in mime_types):
+            return True
+        formats = self._system_clipboard.get_formats().union_deserialize_gtypes()
+        gtypes = formats.get_gtypes()
+        if isinstance(gtypes, tuple):
+            gtypes = gtypes[0]
+        # is_a: a texture set within this process is a subclass of Gdk.Texture
+        return (formats.contain_gtype(Gdk.FileList)
+                or any(t.is_a(Gdk.Texture.__gtype__) for t in gtypes or []))
+
+    def _on_texture_pasted(self, clipboard, result, target):
+        try:
+            texture = clipboard.read_texture_finish(result)
+        except GLib.Error as exc:
+            self._toast(f"Could not paste: {exc.message}")
+            return
+        if texture is not None:
+            self.insert_media([("picture", texture.save_to_png_bytes().get_data())], *target)
+
+    def _on_files_pasted(self, clipboard, result, target):
+        try:
+            files = clipboard.read_value_finish(result).get_files()
+        except GLib.Error as exc:
+            self._toast(f"Could not paste: {exc.message}")
+            return
+        self.insert_media(self._read_files(files), *target)
+
+    def _on_pdf_pasted(self, clipboard, result, target):
+        try:
+            stream, _mime = clipboard.read_finish(result)
+        except GLib.Error as exc:
+            self._toast(f"Could not paste: {exc.message}")
+            return
+        buffer = Gio.MemoryOutputStream.new_resizable()
+
+        def done(output, splice_result):
+            try:
+                output.splice_finish(splice_result)
+            except GLib.Error as exc:
+                self._toast(f"Could not paste: {exc.message}")
+                return
+            self.insert_media([("PDF", output.steal_as_bytes().get_data())], *target)
+
+        flags = Gio.OutputStreamSpliceFlags.CLOSE_SOURCE | Gio.OutputStreamSpliceFlags.CLOSE_TARGET
+        buffer.splice_async(stream, flags, GLib.PRIORITY_DEFAULT, None, done)
+
+    # ----- pictures & PDFs ----------------------------------------------------
+
+    def _read_files(self, files):
+        """[(name, bytes)] for the files that can be read."""
+        loaded = []
+        for gfile in files:
+            try:
+                _ok, contents, _etag = gfile.load_contents(None)
+            except GLib.Error as exc:
+                self._toast(f"Could not open {gfile.get_basename()}: {exc.message}")
+                continue
+            loaded.append((gfile.get_basename(), bytes(contents)))
+        return loaded
+
+    def _on_drop(self, _target, value, x, y):
+        canvas = self.current_canvas()
+        at = None
+        if canvas is not None:
+            ok, point = self.stack.compute_point(canvas, Graphene.Point().init(x, y))
+            if ok:
+                at = canvas.screen_to_world(point.x, point.y)
+        if isinstance(value, Gdk.Texture):
+            files = [("picture", value.save_to_png_bytes().get_data())]
+        else:
+            files = self._read_files(value.get_files())
+        notebooks = [f for f in files if f[0].lower().endswith(".slate")]
+        for name, data in notebooks:
+            self._import_notebook(name, data)
+        media = [f for f in files if f not in notebooks]
+        if media:
+            if canvas is None:  # dropped on Home
+                self.new_page()
+                canvas = self.current_canvas()
+            self.insert_media(media, canvas, at)
+        return bool(files)
+
+    def insert_media(self, files, canvas, at=None):
+        """Add pictures and PDFs to a canvas, side by side starting at `at`.
+
+        Returns True if at least one could be used.
+        """
+        if canvas is not self.current_canvas():
+            return False  # the user moved on while the data was being read
+        used = False
+        for name, data in files:
+            if data[:5] == b"%PDF-":
+                width = self._insert_pdf(name, data, canvas, at)
+            else:
+                width = self._insert_picture(name, data, canvas, at)
+            if width is None:
+                continue
+            used = True
+            if at is not None or len(files) > 1:
+                view_width, view_height = canvas.view_size()
+                base = at or canvas.screen_to_world(view_width / 2, view_height / 2)
+                at = (base[0] + width + 24 / canvas.page.scale, base[1])
+        return used
+
+    def _insert_picture(self, name, data, canvas, at):
+        try:
+            data, width, height = prepare_image(data)
+        except MediaError as exc:
+            self._toast(f"Could not add {name}: {exc}")
+            return None
         self.activate_action("win.tool", GLib.Variant("s", "select"))
-        canvas.paste_items(self.clipboard)
+        canvas.paste_image(ImageSource.from_bytes(data), width, height, at)
+        return canvas.selection[0].width if canvas.selection else 0.0
+
+    def _insert_pdf(self, name, data, canvas, at):
+        """Stack the PDF's pages on the current layer, one selectable item each.
+
+        Pages are rendered one per idle step. Returns the width used, or None.
+        """
+        try:
+            document = PdfDocument(data)
+        except MediaError as exc:
+            self._toast(f"Could not add {name}: {exc}")
+            return None
+        if not canvas.page.layer.visible:
+            self._on_blocked()
+            return None
+        layer, scale = canvas.page.layer, canvas.page.scale
+        view_width, view_height = canvas.view_size()
+        # Like pictures: natural size on screen (96 dpi), shrunk to fit the view,
+        # whatever the current zoom. `unit` is world units per PDF point.
+        on_screen = document.page_size(0)[0] * 4 / 3
+        unit = 4 / 3 * min(1.0, 0.8 * view_width / on_screen) / scale
+        if at is None:
+            centre_x, top = canvas.screen_to_world(view_width / 2, 24)
+        else:
+            centre_x, top = at[0], at[1] - 40 / scale
+        progress = Adw.Toast(title=f"Adding {name}…", use_markup=False, timeout=0)
+        self.toasts.add_toast(progress)
+        self.activate_action("win.tool", GLib.Variant("s", "select"))
+        pages = []
+
+        def step():
+            if all(tab.get_child() is not canvas for tab in self._tabs()):
+                progress.dismiss()  # its tab was closed
+                return GLib.SOURCE_REMOVE
+            index = len(pages)
+            try:
+                png, pixel_width, pixel_height, width_pt, height_pt = document.render(index)
+            except (MemoryError, OSError, cairo.Error, GLib.Error) as exc:
+                progress.dismiss()
+                self._toast(f"Could not add page {index + 1} of {name}: {exc}")
+                return GLib.SOURCE_REMOVE
+            width, height = width_pt * unit, height_pt * unit
+            y = pages[-1].max_y + 24 * unit if pages else top
+            pages.append(ImageItem(ImageSource.from_bytes(png), centre_x - width / 2, y, width, height,
+                                   pixel_width, pixel_height, paper=True))
+            progress.set_title(f"Adding {name}: {index + 1} of {document.page_count}")
+            if len(pages) < document.page_count:
+                return GLib.SOURCE_CONTINUE
+            progress.dismiss()
+            canvas.add_pages(layer, pages)
+            return GLib.SOURCE_REMOVE
+
+        GLib.idle_add(step)
+        return document.page_size(0)[0] * unit
 
     # ----- keyboard: Space-to-pan ---------------------------------------------
 
@@ -823,7 +1031,11 @@ class SlateWindow(Adw.ApplicationWindow):
 
     def import_dialog(self):
         store, default = self._file_filters()
-        dialog = Gtk.FileDialog(title="Import Notebook", modal=True, filters=store, default_filter=default)
+        both = Gtk.FileFilter(name="Notebooks, PDFs and Pictures")
+        for suffix in ("slate", "pdf", "png", "jpg", "jpeg", "webp", "gif"):
+            both.add_suffix(suffix)
+        store.insert(0, both)
+        dialog = Gtk.FileDialog(title="Import", modal=True, filters=store, default_filter=both)
 
         def done(dlg, result):
             try:
@@ -835,13 +1047,24 @@ class SlateWindow(Adw.ApplicationWindow):
         dialog.open(self, None, done)
 
     def load(self, gfile):
+        """Open a file: notebooks become new canvases; PDFs and pictures are
+        added to the current page (or a new one from Home)."""
+        files = self._read_files([gfile])
+        if not files:
+            return False
+        name, data = files[0]
+        if data[:5] != b"%PDF-" and name.lower().endswith(".slate"):
+            return self._import_notebook(name, data)
+        if self.current_canvas() is None:
+            self.new_page()
+        return self.insert_media(files, self.current_canvas())
+
+    def _import_notebook(self, name, data):
         """Add a .slate file's pages to the library and open them in tabs."""
         try:
-            _ok, contents, _etag = gfile.load_contents(None)
-            pages, selected = deserialize_notebook(bytes(contents))
-        except (GLib.Error, ValueError) as exc:
-            message = exc.message if isinstance(exc, GLib.Error) else str(exc)
-            self._toast(f"Could not open {gfile.get_basename()}: {message}")
+            pages, selected = deserialize_notebook(data)
+        except ValueError as exc:
+            self._toast(f"Could not open {name}: {exc}")
             return False
 
         tabs = []

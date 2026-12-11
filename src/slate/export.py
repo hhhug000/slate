@@ -5,6 +5,7 @@ import io
 import cairo
 
 from slate.constants import BACKGROUND
+from slate.model import ImageItem
 from slate.render import draw_item
 from slate.selection import bounds
 
@@ -36,7 +37,27 @@ def _paint(cr, items, x0, y0, scale):
     cr.set_line_cap(cairo.LineCap.ROUND)
     cr.set_line_join(cairo.LineJoin.ROUND)
     for item in items:
-        draw_item(cr, item)  # full detail, whatever the output size
+        draw_item(cr, item, full_detail=True)  # whatever the output size
+
+
+def _paper_frames(page):
+    """One frame per imported PDF page, if all the writing sits on them.
+
+    Otherwise None, and the canvas is exported as a single page so nothing
+    written beside the document gets cut off.
+    """
+    items = page.visible_items()
+    papers = [i for i in items if isinstance(i, ImageItem) and i.paper]
+    if not papers:
+        return None
+    for item in items:
+        if item in papers:
+            continue
+        cx, cy = (item.min_x + item.max_x) / 2, (item.min_y + item.max_y) / 2
+        if not any(p.min_x <= cx <= p.max_x and p.min_y <= cy <= p.max_y for p in papers):
+            return None
+    return [([i for i in items if i.intersects(p.min_x, p.min_y, p.max_x, p.max_y)],
+             p.min_x, p.min_y, p.width, p.height) for p in papers]
 
 
 def png_bytes(page):
@@ -54,7 +75,9 @@ def png_bytes(page):
 
 def pdf_bytes(pages):
     """One PDF page per canvas, each sized to its content; blank ones skipped."""
-    frames = [f for f in map(_frame, pages) if f is not None]
+    frames = []
+    for page in pages:
+        frames.extend(_paper_frames(page) or [f for f in [_frame(page)] if f is not None])
     if not frames:
         raise NothingToExport("there is nothing drawn")
     out = io.BytesIO()
@@ -63,6 +86,8 @@ def pdf_bytes(pages):
         scale = min(PDF_SCALE, PDF_MAX_SIDE / max(width, height))
         surface.set_size(width * scale, height * scale)
         cr = cairo.Context(surface)
+        cr.rectangle(0, 0, width * scale, height * scale)
+        cr.clip()
         _paint(cr, items, x0, y0, scale)
         cr.show_page()
     surface.finish()

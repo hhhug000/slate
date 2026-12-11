@@ -2,7 +2,7 @@
 
 APP_ID = "io.github.slate_whiteboard.Slate"
 FILE_FORMAT = "slate"
-FILE_VERSION = 3
+FILE_VERSION = 4
 
 # Palette, shown as a grid: one column per hue, rows light / normal / dark.
 _HUES = (

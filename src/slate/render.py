@@ -2,10 +2,12 @@
 
 import math
 
+import cairo
 from gi.repository import Pango, PangoCairo
 
 from slate.constants import GRID_DOT, GRID_MIN_PX, GRID_WORLD_SPACING, WIDTH_TOLERANCE
-from slate.model import Line, Shape, Stroke, TextItem
+from slate.media import surfaces
+from slate.model import ImageItem, Line, Shape, Stroke, TextItem
 
 TEXT_FONT = "Sans"
 TINT_ALPHA = 0.22  # fill opacity for "tint" shapes
@@ -115,9 +117,34 @@ def draw_dot_grid(cr, width, height, offset_x, offset_y, scale):
     cr.fill()
 
 
-def draw_item(cr, item, scale=1.0):
+def draw_image(cr, item, full_detail=False):
+    level = 0
+    if not full_detail:
+        # Decode no larger than needed for the pixels it covers right now.
+        on_screen = math.hypot(*cr.user_to_device_distance(item.width, 0))
+        while level < 5 and item.pixel_width >> (level + 1) >= on_screen:
+            level += 1
+    surface = surfaces.get(item.source, level)
+    cr.save()
+    cr.rectangle(item.x, item.y, item.width, item.height)
+    if surface is None:  # missing or unreadable
+        cr.set_source_rgba(0.5, 0.5, 0.5, 0.25)
+        cr.fill()
+    else:
+        cr.clip()
+        cr.translate(item.x, item.y)
+        cr.scale(item.width / surface.get_width(), item.height / surface.get_height())
+        cr.set_source_surface(surface, 0, 0)
+        cr.get_source().set_extend(cairo.Extend.PAD)
+        cr.paint()
+    cr.restore()
+
+
+def draw_item(cr, item, scale=1.0, full_detail=False):
     """Render any canvas item. Expects round caps/joins on `cr`."""
-    if isinstance(item, Stroke):
+    if isinstance(item, ImageItem):
+        draw_image(cr, item, full_detail)
+    elif isinstance(item, Stroke):
         draw_stroke(cr, item, scale)
     elif isinstance(item, Line):
         draw_line(cr, item)

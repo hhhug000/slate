@@ -41,9 +41,11 @@ That means Ubuntu 24.04+, Debian 13+, Fedora 39+, or current Arch.
 
 | Distro | Command |
 | --- | --- |
-| Ubuntu / Debian | `sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1` |
-| Fedora | `sudo dnf install python3-gobject python3-cairo gtk4 libadwaita` |
-| Arch Linux | `sudo pacman -S python-gobject python-cairo gtk4 libadwaita` |
+| Ubuntu / Debian | `sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-poppler-0.18` |
+| Fedora | `sudo dnf install python3-gobject python3-cairo gtk4 libadwaita poppler-glib` |
+| Arch Linux | `sudo pacman -S python-gobject python-cairo gtk4 libadwaita poppler-glib` |
+
+Poppler is only needed to import PDFs.
 
 ## Home and saving
 
@@ -55,6 +57,19 @@ Canvases save automatically to `~/.local/share/slate/library`, one `.slate` file
 Closing a tab keeps the canvas. Deleting one from Home moves it to the trash.
 **Export Open Tabs** writes the open tabs to a single `.slate` file.
 **Import** adds a file's pages to the library as new canvases.
+
+## Images and PDFs
+
+Add pictures and PDFs to the current page by dragging them in, pasting them (Ctrl+V), or **Import** (Ctrl+O).
+They go on the selected layer. Erasers don't touch them; remove one by selecting it and pressing Delete.
+
+Each PDF page is a separate item. With the Select tool, tap a page to select it, then drag to move it.
+Dragging across a page that isn't selected draws a selection loop, so you can circle writing on it.
+Moving a page leaves the writing behind unless you select both.
+Exporting as PDF gives one page per PDF page, unless you wrote outside them.
+
+Images are stored once in `~/.local/share/slate/library/assets`.
+Deleting a canvas leaves them there.
 
 ## Layers
 
@@ -108,6 +123,8 @@ Undo brings back a deleted layer.
 | `slate/layers.py` | Layers panel |
 | `slate/selection.py` | Lasso, hit and transform geometry |
 | `slate/export.py` | PNG and PDF export |
+| `slate/images.py` | Image bytes and the asset store |
+| `slate/media.py` | Image decoding and PDF rasterizing |
 | `slate/navigator.py` | Zoom toolbar and minimap |
 | `slate/canvas.py` | `InfiniteCanvas`: input handling, pan, zoom, culling, render cache |
 | `slate/floatbar.py` | Floating toolbar: tools, color dot, thickness slider |
@@ -120,7 +137,7 @@ Undo brings back a deleted layer.
 
 ## File format
 
-A `.slate` file is JSON (version 3). It stores every page's title, view position, zoom, and layers.
+A `.slate` file is JSON (version 4). It stores every page's title, view position, zoom, and layers.
 Each layer has a name, visibility and items.
 An item has a `type` (`stroke`, `line`, `shape` or `text`), an RGBA color, and its geometry in world units.
 Version 1 and 2 files still open, as a single layer.

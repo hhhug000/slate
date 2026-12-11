@@ -18,7 +18,7 @@ from slate.constants import (
     TIP_OFF_PRESSURE,
     TIP_ON_PRESSURE,
 )
-from slate.model import Line, Shape, Stroke, TextItem, erase_item, item_hit
+from slate.model import ImageItem, Line, Shape, Stroke, TextItem, erase_item, item_hit
 from slate.render import draw_dot_grid, draw_item, measure_text, text_layout
 from slate.selection import bounds, items_in_lasso, topmost_at, transform_item
 from slate.tools import ARROWS, LINE, PIXEL_ERASER, SELECT, SHAPE, TEXT
@@ -90,6 +90,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self.on_selection = on_selection  # called when the selection appears or goes
         self.selection = []  # selected items, all on the selected layer
         self._lasso = []  # world points of the loop being drawn
+        self._tap_page = None  # PDF page to select if this press is only a tap
         self._drag_transform = None  # (factor, origin, dx, dy) while moving/resizing
         self._last_tap = None  # (time, x, y) of the previous select-tool press
 
@@ -459,7 +460,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
                     self._erase_changed = True
             return
         for item in list(page.items):
-            if any(item_hit(item, x, y, radius) for x, y in samples):
+            if not isinstance(item, ImageItem) and any(item_hit(item, x, y, radius) for x, y in samples):
                 self._erased.append((page.remove_item(item), item))
 
     # ----- select & move --------------------------------------------------------------
@@ -523,10 +524,14 @@ class InfiniteCanvas(Gtk.DrawingArea):
                 self._begin_transform("move", wx, wy)
                 return
         hit = topmost_at(self.page.items, wx, wy, reach / 2)
-        if hit is not None:
+        # A PDF page often fills the view, so dragging across an unselected one
+        # draws a loop (to circle writing on it); a tap selects the page.
+        paper = isinstance(hit, ImageItem) and hit.paper
+        if hit is not None and not paper:
             self._set_selection([hit])
             self._begin_transform("move", wx, wy)
             return
+        self._tap_page = hit
         self._set_selection([])
         self._mode = "lasso"
         self._lasso = [(wx, wy)]
@@ -556,7 +561,12 @@ class InfiniteCanvas(Gtk.DrawingArea):
 
     def _finish_lasso(self):
         loop, self._lasso = self._lasso, []
-        self._set_selection(items_in_lasso(self.page.items, loop))
+        page, self._tap_page = self._tap_page, None
+        xs, ys = [x for x, _y in loop], [y for _x, y in loop]
+        if max(max(xs) - min(xs), max(ys) - min(ys)) * self.page.scale < TAP_SLOP_PX:
+            self._set_selection([page] if page is not None else [])
+        else:
+            self._set_selection(items_in_lasso(self.page.items, loop))
 
     def _finish_transform(self):
         factor, origin, dx, dy = self._drag_transform
@@ -569,6 +579,11 @@ class InfiniteCanvas(Gtk.DrawingArea):
             replacements = {item: transform_item(item, factor, origin, dx, dy) for item in self.selection}
             self._replace_items([replacements.get(item, item) for item in self.page.items],
                                 list(replacements.values()))
+        else:
+            # A tap inside a selection picks just the item under it.
+            hit = topmost_at(self.page.items, *self._grab, HANDLE_REACH_PX / 2 / scale)
+            if hit is not None:
+                self._set_selection([hit])
         self.queue_draw()
 
     def _replace_items(self, new_items, new_selection):
@@ -601,8 +616,29 @@ class InfiniteCanvas(Gtk.DrawingArea):
         chosen = set(self.selection)
         return [transform_item(item) for item in self.page.items if item in chosen]
 
-    def paste_items(self, items):
-        """Paste copies under the pointer (else mid-view) and select them."""
+    def hover_point(self):
+        """World position of the pointer if it is over the canvas, else None."""
+        return self.screen_to_world(*self._pointer) if self._hover else None
+
+    def view_size(self):
+        """Widget size, with a sensible guess before the first layout."""
+        return self.get_width() or 1280, self.get_height() or 720
+
+    def add_pages(self, layer, pages):
+        """Put PDF pages on `layer` as one undo step, beneath its other items
+        so writing already there stays visible."""
+        self.cancel_gesture()
+        self.clear_selection()
+        if layer in self.page.layers:
+            self.page.set_active(layer)
+        items = list(self.page.items)
+        papers = [i for i, item in enumerate(items) if isinstance(item, ImageItem) and item.paper]
+        at = papers[-1] + 1 if papers else 0
+        items[at:at] = pages
+        self._replace_items(items, pages if len(pages) == 1 else [])
+
+    def paste_items(self, items, at=None):
+        """Paste copies at `at`, else under the pointer or mid-view, and select them."""
         self.cancel_gesture()
         if not items:
             return
@@ -610,10 +646,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
             if self.on_blocked is not None:
                 self.on_blocked()
             return
-        if self._hover:
-            tx, ty = self.screen_to_world(*self._pointer)
-        else:
-            tx, ty = self.screen_to_world(self.get_width() / 2.0, self.get_height() / 2.0)
+        width, height = self.view_size()
+        tx, ty = at or self.hover_point() or self.screen_to_world(width / 2.0, height / 2.0)
         x0, y0, x1, y1 = bounds(items)
         dx, dy = tx - (x0 + x1) / 2.0, ty - (y0 + y1) / 2.0
         # Never land exactly on an identical spot, which would look like nothing happened.
@@ -623,6 +657,14 @@ class InfiniteCanvas(Gtk.DrawingArea):
             dx, dy = dx + step, dy + step
         copies = [transform_item(item, dx=dx, dy=dy) for item in items]
         self._replace_items(self.page.items + copies, copies)
+
+    def paste_image(self, source, pixel_width, pixel_height, at=None):
+        """Place a picture at its natural size, shrunk to fit the view."""
+        view_width, view_height = self.view_size()
+        fit = min(1.0, 0.8 * view_width / pixel_width, 0.8 * view_height / pixel_height)
+        width = pixel_width * fit / self.page.scale
+        height = pixel_height * fit / self.page.scale
+        self.paste_items([ImageItem(source, 0.0, 0.0, width, height, pixel_width, pixel_height)], at)
 
     def select_all(self):
         if self.page.layer.visible:
