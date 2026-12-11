@@ -7,7 +7,7 @@ activated. Sliders and widgets with pen_drag(x, y) can be dragged.
 from gi.repository import Adw, Gdk, GLib, Graphene, Gtk
 
 from slate.pen import stylus
-from slate.constants import TIP_OFF_PRESSURE, TIP_ON_PRESSURE
+from slate.constants import TIP_OFF_RATIO
 
 REAL_CLICK_GRACE_MS = 80
 
@@ -21,8 +21,9 @@ def _descendants(widget):
 
 
 class PenClickBridge:
-    def __init__(self, window, tab_view=None, on_tap=None):
+    def __init__(self, window, settings, tab_view=None, on_tap=None):
         self.window = window
+        self.settings = settings
         self.tab_view = tab_view
         self.on_tap = on_tap  # called with the tapped widget before activation
         self._armed = True
@@ -62,14 +63,15 @@ class PenClickBridge:
 
     def _on_proximity(self, gesture, x, y, root):
         ok, pressure = gesture.get_axis(Gdk.AxisUse.PRESSURE)
-        if not ok or pressure <= TIP_OFF_PRESSURE:
+        start_at = self.settings["tip_pressure"]
+        if not ok or pressure <= start_at * TIP_OFF_RATIO:
             self._armed = True
             self._end_drag()
             return
         if self._slider is not None and self._slider[0] is root:
             self._drag(root, self._slider[1], x, y)
             return
-        if self._armed and pressure >= TIP_ON_PRESSURE:
+        if self._armed and pressure >= start_at:
             self._armed = False
             self._cancel_pending()
             self._pending = GLib.timeout_add(REAL_CLICK_GRACE_MS, self._fire, root, x, y)
@@ -119,6 +121,9 @@ class PenClickBridge:
                 widget.emit("clicked")
                 return True
             if widget.get_css_name() == "tab" and self._select_tab(widget):
+                return True
+            if isinstance(widget, Adw.PreferencesRow) and widget.get_activatable():
+                widget.activate()  # returns nothing, so pass 2 would not stop here
                 return True
         # Pass 2: anything activatable (popover menu items).
         return any(widget.activate() for widget in chain)

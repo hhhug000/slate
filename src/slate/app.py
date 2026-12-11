@@ -1,4 +1,4 @@
-"""SlateApp: application object, accelerators and the entry point."""
+"""SlateApp: the application object and entry point."""
 
 import sys
 
@@ -12,37 +12,6 @@ from slate.window import SlateWindow
 
 
 class SlateApp(Adw.Application):
-    ACCELS = {
-        "win.home": ["<Control>h", "<Alt>Home"],
-        "win.layers": ["<Control>l"],
-        "win.fullscreen": ["F11"],
-        "win.new-page": ["<Control>t"],
-        "win.close-page": ["<Control>w"],
-        "win.undo": ["<Control>z"],
-        "win.redo": ["<Control><Shift>z", "<Control>y"],
-        "win.save": ["<Control>s"],
-        "win.save-as": ["<Control><Shift>s"],
-        "win.open": ["<Control>o"],
-        "win.rename-page": ["F2"],
-        "win.reset-view": ["<Control>0"],
-        "win.zoom-in": ["<Control>plus", "<Control>equal", "<Control>KP_Add"],
-        "win.zoom-out": ["<Control>minus", "<Control>KP_Subtract"],
-        "win.tool::pen": ["<Control>1"],
-        "win.tool::eraser": ["<Control>2"],
-        "win.tool::pixel-eraser": ["<Control>3"],
-        "win.tool::line": ["<Control>4"],
-        "win.tool::shape": ["<Control>5"],
-        "win.tool::text": ["<Control>6"],
-        "win.tool::select": ["<Control>7"],
-        "win.tool::highlighter": ["<Control>8"],
-        "win.tool::laser": ["<Control>9"],
-        "win.export-pdf": ["<Control>e"],
-        "win.export-png": ["<Control><Shift>e"],
-        "win.thinner": ["<Control>bracketleft"],
-        "win.thicker": ["<Control>bracketright"],
-        "window.close": ["<Control>q"],
-    }
-
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
 
@@ -50,12 +19,11 @@ class SlateApp(Adw.Application):
         # KDE writes GTK's old dark switch to settings.ini, which libadwaita
         # warns about. Clear it (for this process) before Adwaita starts.
         settings = Gtk.Settings.get_default()
-        wants_dark = bool(settings and settings.get_property("gtk-application-prefer-dark-theme"))
-        if wants_dark:
+        # The window applies this when the style preference is "System".
+        self.wants_dark = bool(settings and settings.get_property("gtk-application-prefer-dark-theme"))
+        if self.wants_dark:
             settings.set_property("gtk-application-prefer-dark-theme", False)
         Adw.Application.do_startup(self)
-        if wants_dark:  # dark unless the system explicitly asks for light
-            Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.PREFER_DARK)
         provider = Gtk.CssProvider()
         provider.load_from_string(CSS)
         Gtk.StyleContext.add_provider_for_display(
@@ -64,8 +32,6 @@ class SlateApp(Adw.Application):
         # Bundled icons (eraser tools) so they show up in every icon theme.
         icon_theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
         icon_theme.add_search_path(paths.icon_dir())
-        for action, accels in self.ACCELS.items():
-            self.set_accels_for_action(action, accels)
 
     def do_activate(self):
         window = self.get_active_window() or SlateWindow(self)

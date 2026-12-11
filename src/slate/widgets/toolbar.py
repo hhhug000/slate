@@ -5,17 +5,18 @@ import math
 from gi.repository import GLib, Gtk
 
 from slate.constants import BACKGROUND, COLORS, HIGHLIGHT_WIDTH_FACTOR, MAX_WIDTH, MIN_WIDTH
+from slate.widgets import keys
 
-TOOLS = (
-    ("select", "slate-select-symbolic", "Select and move (Ctrl+7)"),
-    ("pen", "document-edit-symbolic", "Pen (Ctrl+1)"),
-    ("highlighter", "slate-highlighter-symbolic", "Highlighter (Ctrl+8)"),
-    ("laser", "slate-laser-symbolic", "Laser pointer (Ctrl+9)"),
-    ("line", "slate-line-symbolic", "Line (Ctrl+4, Shift snaps the angle)"),
-    ("shape", "slate-shape-symbolic", "Shape (Ctrl+5)"),
-    ("text", "slate-text-symbolic", "Text (Ctrl+6)"),
-    ("eraser", "slate-eraser-stroke-symbolic", "Stroke Eraser: removes whole items (Ctrl+2)"),
-    ("pixel-eraser", "slate-eraser-pixel-symbolic", "Pixel Eraser: erases only where it touches (Ctrl+3)"),
+TOOLS = (  # (tool, icon, tooltip, extra note)
+    ("select", "slate-select-symbolic", "Select and move", None),
+    ("pen", "document-edit-symbolic", "Pen", None),
+    ("highlighter", "slate-highlighter-symbolic", "Highlighter", None),
+    ("laser", "slate-laser-symbolic", "Laser pointer", None),
+    ("line", "slate-line-symbolic", "Line", "Shift snaps the angle"),
+    ("shape", "slate-shape-symbolic", "Shape", None),
+    ("text", "slate-text-symbolic", "Text", None),
+    ("eraser", "slate-eraser-stroke-symbolic", "Stroke Eraser: removes whole items", None),
+    ("pixel-eraser", "slate-eraser-pixel-symbolic", "Pixel Eraser: erases only where it touches", None),
 )
 PREVIEW_SIZE = 28
 
@@ -38,8 +39,9 @@ class FloatingToolbar(Gtk.Box):
         self.tool_buttons = []
 
         group = Gtk.Box(spacing=2)
-        for key, icon, tip in TOOLS:
+        for key, icon, tip, note in TOOLS:
             btn = self._toggle("win.tool", key, tip, icon_name=icon)
+            keys.hint(btn, tip, f"win.tool::{key}", note)
             if on_tool_clicked is not None:
                 btn.connect("clicked", lambda _b, tool=key: on_tool_clicked(tool))
             self.tool_buttons.append(btn)
@@ -67,7 +69,7 @@ class FloatingToolbar(Gtk.Box):
         self.preview = Gtk.DrawingArea(content_width=PREVIEW_SIZE, content_height=PREVIEW_SIZE, valign=Gtk.Align.CENTER)
         self.preview.set_draw_func(self._draw_preview)
         self.append(self.preview)
-        self._update_tooltip()
+        self.update_tooltip()
         self.refresh()
 
     @staticmethod
@@ -95,11 +97,14 @@ class FloatingToolbar(Gtk.Box):
 
     def _on_scale_changed(self, scale):
         self.tools.base_width = slider_to_width(scale.get_value())
-        self._update_tooltip()
+        self.update_tooltip()
         self.preview.queue_draw()
 
-    def _update_tooltip(self):
-        text = f"Thickness: {self.tools.base_width:.1f} px (Ctrl+[ / Ctrl+])"
+    def update_tooltip(self):
+        bound = [keys.label(k[0]) for k in (self.tools.settings.keys(a) for a in ("win.thinner", "win.thicker")) if k]
+        text = f"Thickness: {self.tools.base_width:.1f} px"
+        if bound:
+            text += f" ({' / '.join(bound)})"
         self.scale.set_tooltip_text(text)
         self.preview.set_tooltip_text(text)
 

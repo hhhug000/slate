@@ -2,6 +2,7 @@
 
 from gi.repository import Adw, Gio, Gtk
 
+from slate.widgets import keys
 from slate.widgets.home import HomeView
 from slate.widgets.layers_panel import LayersPanel
 from slate.widgets.navigator import Navigator
@@ -15,7 +16,7 @@ MAIN_MENU = (
      ("Save All Tabs as One File…", "win.export-tabs")),
     (("Export Page as PNG…", "win.export-png"), ("Export Page as PDF…", "win.export-pdf"),
      ("Export All Tabs as PDF…", "win.export-tabs-pdf")),
-    (("About Slate", "win.about"),),
+    (("Preferences", "win.preferences"), ("About Slate", "win.about")),
 )
 
 
@@ -30,7 +31,9 @@ def _menu(sections):
 
 
 def _button(icon, tooltip, action):
-    return Gtk.Button(icon_name=icon, tooltip_text=tooltip, action_name=action, focus_on_click=False)
+    button = Gtk.Button(icon_name=icon, action_name=action, focus_on_click=False)
+    keys.hint(button, tooltip, action)
+    return button
 
 
 def build(window):
@@ -53,11 +56,11 @@ def _header(window):
     window.window_title = Adw.WindowTitle(title="Slate")
     header.set_title_widget(window.window_title)
 
-    header.pack_start(_button("go-home-symbolic", "Home (Ctrl+H)", "win.home"))
-    header.pack_start(_button("tab-new-symbolic", "New Page (Ctrl+T)", "win.new-page"))
+    header.pack_start(_button("go-home-symbolic", "Home", "win.home"))
+    header.pack_start(_button("tab-new-symbolic", "New Page", "win.new-page"))
     window.history_box = Gtk.Box(css_classes=["linked"])
-    window.history_box.append(_button("edit-undo-symbolic", "Undo (Ctrl+Z)", "win.undo"))
-    window.history_box.append(_button("edit-redo-symbolic", "Redo (Ctrl+Shift+Z)", "win.redo"))
+    window.history_box.append(_button("edit-undo-symbolic", "Undo", "win.undo"))
+    window.history_box.append(_button("edit-redo-symbolic", "Redo", "win.redo"))
     header.pack_start(window.history_box)
 
     # pack_end places widgets from right to left.
@@ -65,10 +68,10 @@ def _header(window):
                                    tooltip_text="Main Menu", primary=True))
     window.clear_button = _button("user-trash-symbolic", "Clear Layer", "win.clear-page")
     header.pack_end(window.clear_button)
-    window.fullscreen_button = _button("view-fullscreen-symbolic", "Fullscreen (F11)", "win.fullscreen")
+    window.fullscreen_button = _button("view-fullscreen-symbolic", "Fullscreen", "win.fullscreen")
     header.pack_end(window.fullscreen_button)
-    window.layers_button = Gtk.ToggleButton(label="Layers", tooltip_text="Layers (Ctrl+L)",
-                                            action_name="win.layers", focus_on_click=False)
+    window.layers_button = Gtk.ToggleButton(label="Layers", action_name="win.layers", focus_on_click=False)
+    keys.hint(window.layers_button, "Layers", "win.layers")
     header.pack_end(window.layers_button)
     window.select_button = Gtk.ToggleButton(label="Select", focus_on_click=False, visible=False)
     window.select_button.connect("toggled", lambda b: window.home.set_selecting(b.get_active()))
@@ -90,12 +93,12 @@ def _tab_bar(window):
 def _selection_bar():
     """Buttons for the current selection; slides in only when useful."""
     actions = Gtk.Box(spacing=2, css_classes=["floating-toolbar"])
-    for label, action, tooltip in (("Copy", "win.copy", "Copy (Ctrl+C)"),
-                                   ("Paste", "win.paste", "Paste (Ctrl+V)"),
-                                   ("Duplicate", "win.duplicate", "Duplicate (Ctrl+D)"),
-                                   ("Delete", "win.delete-selection", "Delete selection (Delete)")):
-        actions.append(Gtk.Button(label=label, action_name=action, tooltip_text=tooltip,
-                                  focus_on_click=False, css_classes=["flat"]))
+    for label, action, tooltip in (("Copy", "win.copy", "Copy"), ("Paste", "win.paste", "Paste"),
+                                   ("Duplicate", "win.duplicate", "Duplicate"),
+                                   ("Delete", "win.delete-selection", "Delete selection")):
+        button = Gtk.Button(label=label, action_name=action, focus_on_click=False, css_classes=["flat"])
+        keys.hint(button, tooltip, action)
+        actions.append(button)
     return Gtk.Revealer(child=actions, halign=Gtk.Align.CENTER,
                         transition_type=Gtk.RevealerTransitionType.SLIDE_UP, transition_duration=160)
 
@@ -114,6 +117,6 @@ def _editor(window):
     overlay.add_overlay(bars)
     window.layers_panel = LayersPanel(window.layer_actions)  # top right
     overlay.add_overlay(window.layers_panel)
-    window.navigator = Navigator(window.current_canvas)  # bottom right
+    window.navigator = Navigator(window.current_canvas, window.settings)  # bottom right
     overlay.add_overlay(window.navigator)
     return overlay

@@ -3,7 +3,7 @@
 import math
 import time
 
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import GLib, Gtk
 
 from slate.canvas.gestures import Gesture
 from slate.core.geometry import bounds, items_in_lasso, topmost_at, transform_item
@@ -250,22 +250,6 @@ class Selector:
         at = existing[-1] + 1 if existing else 0
         items[at:at] = pages
         self.replace(items, pages if len(pages) == 1 else [])
-
-    # ----- keyboard ---------------------------------------------------------------
-
-    def handle_key(self, keyval, state):
-        ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
-        if ctrl and keyval in (Gdk.KEY_a, Gdk.KEY_A):
-            self.select_all()
-        elif ctrl and keyval in (Gdk.KEY_d, Gdk.KEY_D):
-            self.duplicate()
-        elif keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete, Gdk.KEY_BackSpace):
-            self.delete()
-        elif keyval == Gdk.KEY_Escape:
-            self.clear()
-        else:
-            return False
-        return True
 
     # ----- drawing -------------------------------------------------------------------
 

@@ -8,8 +8,10 @@ from slate import __version__, paths
 from slate.canvas import InfiniteCanvas
 from slate.core.files import Document, OldLibrary, Recent, title_for
 from slate.core.page import Page
+from slate.core.settings import Settings
 from slate.pen.clicks import PenClickBridge
 from slate.tools import SELECT, ToolState
+from slate.widgets import keys
 from slate.window import actions, layout
 from slate.window.clipboard import Clipboard
 from slate.window.documents import Documents
@@ -17,6 +19,7 @@ from slate.window.exporting import Exporter
 from slate.window.home import HomeActions
 from slate.window.importing import Importer
 from slate.window.layers import LayerActions
+from slate.window.preferences import PreferencesController
 from slate.window.tool_state import ToolController
 
 
@@ -24,7 +27,8 @@ class SlateWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Slate")
         self.set_default_size(1280, 820)
-        self.tools = ToolState()
+        self.settings = Settings(paths.settings_file())
+        self.tools = ToolState(self.settings)
         self.recent = Recent(paths.recent_file())
         self.old_library = OldLibrary(paths.old_library_dir())
         self.menu_tab = None  # the tab last right-clicked
@@ -37,11 +41,13 @@ class SlateWindow(Adw.ApplicationWindow):
         self.home_actions = HomeActions(self)
         self.layer_actions = LayerActions(self)
         self.tool_ui = ToolController(self)
+        self.preferences = PreferencesController(self)
 
         actions.install(self)
         layout.build(self)
-        self.pen_clicks = PenClickBridge(self, self.tab_view, on_tap=self.tool_ui.on_press_elsewhere)
+        self.pen_clicks = PenClickBridge(self, self.settings, self.tab_view, on_tap=self.tool_ui.on_press_elsewhere)
         self._connect_signals()
+        self.preferences.apply_all()
 
         if self.recent.entries() or self.old_library.files():
             self.show_home()
@@ -52,7 +58,7 @@ class SlateWindow(Adw.ApplicationWindow):
         self.tab_view.connect("notify::selected-page", self._on_tab_selected)
         self.tab_view.connect("close-page", self.documents.on_close_page)
         self.tab_view.connect("setup-menu", self._on_tab_menu)
-        self.connect("close-request", self.documents.on_close_window)
+        self.connect("close-request", self._on_close_request)
         self.connect("notify::fullscreened", self._on_fullscreen_changed)
         self.connect("notify::is-active", self._on_active_changed)
 
@@ -69,6 +75,10 @@ class SlateWindow(Adw.ApplicationWindow):
         clicks.connect("pressed", lambda _g, _n, x, y: self.tool_ui.on_press_elsewhere(
             self.pick(x, y, Gtk.PickFlags.DEFAULT)))
         self.add_controller(clicks)
+
+    def _on_close_request(self, window):
+        self.preferences.save_if_pending()
+        return self.documents.on_close_window(window)
 
     # ----- tabs ---------------------------------------------------------------
 
@@ -176,7 +186,8 @@ class SlateWindow(Adw.ApplicationWindow):
     def _on_fullscreen_changed(self, *_):
         full = self.is_fullscreen()  # the desktop can change this too
         self.fullscreen_button.set_icon_name("view-restore-symbolic" if full else "view-fullscreen-symbolic")
-        self.fullscreen_button.set_tooltip_text("Leave Fullscreen (F11)" if full else "Fullscreen (F11)")
+        keys.hint(self.fullscreen_button, "Leave Fullscreen" if full else "Fullscreen", "win.fullscreen")
+        keys.refresh_hints(self.fullscreen_button, self.settings)
 
     # ----- keeping the window up to date -------------------------------------------
 
@@ -277,7 +288,7 @@ class SlateWindow(Adw.ApplicationWindow):
         self.layer_actions.refresh()
 
     # ----- keyboard ---------------------------------------------------------------------
-    # Most shortcuts are in app.py. These need to know whether you are typing.
+    # Shortcuts that a text field would also want are handled here, not by GTK.
 
     def _typing(self):
         canvas = self.current_canvas()
@@ -295,18 +306,12 @@ class SlateWindow(Adw.ApplicationWindow):
     def on_key_pressed(self, _controller, keyval, _keycode, state):
         if keyval in (Gdk.KEY_Shift_L, Gdk.KEY_Shift_R):
             self.tools.shift_held = True
-        if not self.in_editor() or self._typing():
+        if self._typing():
             return False
-        ctrl, shift, alt = (bool(state & mask) for mask in (
-            Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.SHIFT_MASK, Gdk.ModifierType.ALT_MASK))
-        # Not application shortcuts: those would steal Ctrl+C/V from text fields.
-        if ctrl and not shift and not alt and keyval in (Gdk.KEY_c, Gdk.KEY_C):
-            self.clips.copy()
+        if self.preferences.handle_key(keyval, state):
             return True
-        if ctrl and not shift and not alt and keyval in (Gdk.KEY_v, Gdk.KEY_V):
-            self.clips.paste()
-            return True
-        if keyval == Gdk.KEY_space and not ctrl and not alt:
+        command = state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK)
+        if keyval == Gdk.KEY_space and self.in_editor() and not command:
             self.set_space_held(True)
             return True
         return False

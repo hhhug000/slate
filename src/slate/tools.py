@@ -20,7 +20,8 @@ MIN_ERASER_RADIUS, MAX_ERASER_RADIUS = 4.0, 60.0
 
 
 class ToolState:
-    def __init__(self):
+    def __init__(self, settings):
+        self.settings = settings  # core.settings.Settings: the remembered preferences
         self.tool = PEN
         self.eraser_kind = STROKE_ERASER  # last eraser picked; used by the pen's eraser end
         self._ink_color = "charcoal"
@@ -30,14 +31,28 @@ class ToolState:
         self.shift_held = False  # constrains lines to 15° steps, shapes to square/circle
 
         # Per-tool options (shown in the tool options bar).
-        self.pressure = True  # pen: width follows pen pressure
-        self.snap = True  # pen & highlighter: hold at the end to tidy a shape
         self.eraser_radius = DEFAULT_ERASER_RADIUS  # screen px, both erasers
         self.arrow = "none"  # line: key of ARROWS
         self.dashed = False  # line
         self.shape_kind = "rect"  # shape: rect | ellipse | triangle
         self.fill = "none"  # shape: none | tint | solid
         self.text_size = "medium"  # text: key of TEXT_SIZES
+
+    @property
+    def pressure(self):
+        return self.settings["pressure"]
+
+    @pressure.setter
+    def pressure(self, value):
+        self.settings["pressure"] = value
+
+    @property
+    def snap(self):
+        return self.settings["snap"]
+
+    @snap.setter
+    def snap(self, value):
+        self.settings["snap"] = value
 
     @property
     def color_key(self):

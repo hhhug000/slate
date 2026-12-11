@@ -13,7 +13,6 @@ from slate.constants import (
     HIGHLIGHT_ALPHA,
     HIGHLIGHT_WIDTH_FACTOR,
     MIN_POINT_DIST_PX,
-    SNAP_HOLD_SECONDS,
     SNAP_HOLD_SLOP_PX,
     TILT_MAX_WIDEN,
     TILT_MIN_ALPHA,
@@ -137,6 +136,8 @@ class Freehand(Gesture):
             return
         if not tools.pressure:
             pressure = DEFAULT_PRESSURE
+        if not tools.settings["tilt"]:
+            tilt = 0.0
         width = tools.base_width * stylus.pressure_to_width_factor(pressure)
         width *= (1.0 + TILT_MAX_WIDEN * tilt) / scale
         if last:
@@ -159,7 +160,7 @@ class Freehand(Gesture):
             self._rest_timer = GLib.timeout_add(60, self._check_rest)
 
     def _check_rest(self):
-        if time.monotonic() - self._rest[2] < SNAP_HOLD_SECONDS:
+        if time.monotonic() - self._rest[2] < self.canvas.tools.settings["snap_hold"]:
             return GLib.SOURCE_CONTINUE
         self._rest_timer = None
         self.snap()

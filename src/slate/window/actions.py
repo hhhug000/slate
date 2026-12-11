@@ -24,6 +24,7 @@ def install(window):
         "fullscreen": window.toggle_fullscreen,
         "home": window.toggle_home,
         "about": window.show_about,
+        "preferences": window.preferences.show,
         # tabs
         "new-page": window.add_page,
         "close-page": lambda: window.close_tab(selected_tab()),

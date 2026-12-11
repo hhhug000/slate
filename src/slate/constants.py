@@ -48,10 +48,9 @@ MIN_POINT_DIST_PX = 0.6  # skip input points closer than this (screen px)
 WIDTH_TOLERANCE = 0.06  # relative width change before a new sub-path
 
 DEFAULT_PRESSURE = 1.0 / 1.12  # used when a device reports no pressure
-# Pressure-tip fallback: start/stop strokes from pressure alone when the
-# compositor/driver never delivers a "tip down" press (see canvas.py).
-TIP_ON_PRESSURE = 0.04
-TIP_OFF_PRESSURE = 0.012
+# Pressure-tip fallback (canvas/input.py): a stroke ends below this fraction of
+# the "tip_pressure" setting that starts it.
+TIP_OFF_RATIO = 0.3
 TILT_DEADZONE = 0.35  # normalized tilt below this is "pen held normally"
 TILT_MAX_WIDEN = 0.45  # +45% width at full tilt
 TILT_MIN_ALPHA = 0.72  # alpha at full tilt
@@ -59,5 +58,4 @@ HIGHLIGHT_ALPHA = 0.4  # strokes at or below HIGHLIGHT_MAX_ALPHA render as highl
 HIGHLIGHT_MAX_ALPHA = 0.5
 HIGHLIGHT_WIDTH_FACTOR = 7.0  # times the thickness slider
 LASER_FADE_SECONDS = 1.2
-SNAP_HOLD_SECONDS = 0.6  # hold still this long at the end of a drawing to snap it
 SNAP_HOLD_SLOP_PX = 5.0

@@ -5,6 +5,7 @@ from gi.repository import GLib, Gtk
 
 from slate.constants import BACKGROUND
 from slate.drawing.render import draw_item
+from slate.widgets import keys
 
 MAP_WIDTH, MAP_HEIGHT = 200, 130
 MAP_PADDING = 8.0
@@ -125,9 +126,10 @@ class Minimap(Gtk.DrawingArea):
 
 
 class Navigator(Gtk.Box):
-    def __init__(self, get_canvas):
+    def __init__(self, get_canvas, settings):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.END,
                          valign=Gtk.Align.END, margin_end=16, margin_bottom=16)
+        self.settings = settings
         self.get_canvas = get_canvas
         self._source = None
 
@@ -139,20 +141,29 @@ class Navigator(Gtk.Box):
         bar = Gtk.Box(spacing=2, css_classes=["floating-toolbar"], halign=Gtk.Align.END)
 
         def button(tip, action, **kwargs):
-            btn = Gtk.Button(tooltip_text=tip, action_name=action, focus_on_click=False,
-                             css_classes=["flat"], **kwargs)
+            btn = Gtk.Button(action_name=action, focus_on_click=False, css_classes=["flat"], **kwargs)
+            keys.hint(btn, tip, action)
             bar.append(btn)
             return btn
 
-        button("Zoom out (Ctrl+-)", "win.zoom-out", icon_name="zoom-out-symbolic")
+        button("Zoom out", "win.zoom-out", icon_name="zoom-out-symbolic")
         self.level = button("Reset to 100%", "win.zoom-100", label="100%", width_request=64)
-        self.zoom_in = button("Zoom in (Ctrl++)", "win.zoom-in", icon_name="zoom-in-symbolic")
+        self.zoom_in = button("Zoom in", "win.zoom-in", icon_name="zoom-in-symbolic")
         bar.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.map_toggle = Gtk.ToggleButton(icon_name="view-grid-symbolic", tooltip_text="Show or hide the minimap",
-                                           active=True, focus_on_click=False, css_classes=["flat"])
-        self.map_toggle.connect("toggled", lambda b: self.map_frame.set_visible(b.get_active()))
+                                           focus_on_click=False, css_classes=["flat"])
+        self.map_toggle.connect("toggled", self._on_map_toggled)
         bar.append(self.map_toggle)
         self.append(bar)
+        self.show_minimap(settings["show_minimap"])
+
+    def show_minimap(self, shown):
+        self.map_toggle.set_active(shown)
+        self.map_frame.set_visible(shown)
+
+    def _on_map_toggled(self, button):
+        self.settings["show_minimap"] = button.get_active()
+        self.map_frame.set_visible(button.get_active())
 
     def refresh(self):
         """Update soon; many calls in a row become one redraw."""

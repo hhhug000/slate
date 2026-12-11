@@ -6,7 +6,7 @@ Read this once, then each module's docstring.
 ## The layers
 
 ```
-                      app.py            starts GTK, keyboard shortcuts
+                      app.py            starts GTK
                          │
                       window/           the window: tabs, files, menus, clipboard
               ┌──────────┼───────────┐
@@ -27,12 +27,12 @@ because it is the easiest code to test.
 
 | Folder | Modules |
 | --- | --- |
-| `core/` | `model` items, `page` layers and undo, `erasing` hit tests and cutting, `geometry` lasso and transforms, `snapping` shape recognition, `storage` JSON format, `files` saving and recent files, `images` embedded picture bytes |
+| `core/` | `settings` and `shortcuts` preferences, `model` items, `page` layers and undo, `erasing` hit tests and cutting, `geometry` lasso and transforms, `snapping` shape recognition, `storage` JSON format, `files` saving and recent files, `images` embedded picture bytes |
 | `drawing/` | `render` draws items, `media` decodes pictures and PDFs, `export` PNG and PDF |
 | `canvas/` | `widget`, `input`, `gestures`, `selection`, `text`, `laser`, `painting` |
-| `widgets/` | `toolbar`, `tool_options`, `layers_panel`, `navigator` (zoom and minimap), `home`, `style` |
+| `widgets/` | `toolbar`, `tool_options`, `layers_panel`, `navigator` (zoom and minimap), `home`, `preferences`, `keys` (shortcut text and matching), `style` |
 | `pen/` | `stylus` reads pressure and tilt, `clicks` lets a pen press buttons |
-| `window/` | `main`, `layout`, `actions`, `documents`, `home`, `layers`, `tool_state`, `clipboard`, `importing`, `exporting`, `dialogs` |
+| `window/` | `main`, `layout`, `actions`, `documents`, `home`, `layers`, `tool_state`, `preferences`, `clipboard`, `importing`, `exporting`, `dialogs` |
 
 ## The data
 
@@ -153,8 +153,8 @@ the automated tests imitate a pen but cannot reproduce a driver.
   and refuses to overwrite a file changed by something else.
 * `window/documents.py` decides *when* to write: 1.2 s after a change, never
   during a stroke, and before closing.
-* The only other thing stored is the recent list,
-  `~/.local/state/slate/recent.json`.
+* Slate also stores the recent list (`~/.local/state/slate/recent.json`) and
+  preferences (`~/.config/slate/settings.json`).
 * `core/storage.py` still reads format versions 1 to 3. `OldLibrary` converts
   pages from the earlier hidden-library design.
 
@@ -162,11 +162,33 @@ If you change the format, raise `FILE_VERSION` in `constants.py` and keep
 reading the old one. Bad items are skipped on load rather than failing the
 whole file.
 
+## Preferences and shortcuts
+
+`core/settings.py` holds every remembered option, with its default and allowed
+values. Code reads `settings["name"]` when it needs it (the canvas through
+`tools.settings`), so most options take effect without any wiring. React to
+changes in `window/preferences.py` `_on_changed` only if something must redraw.
+
+`core/shortcuts.py` is the list of commands and default keys. Most are given
+to GTK as application shortcuts. Those a text field would also want (plain
+keys, and commands marked `contextual` such as copy) are matched by the window
+instead, and only while you aren't typing.
+
+Tooltips that mention a shortcut are set with `widgets.keys.hint()`, so they
+follow the user's choice. Don't write key names into tooltips.
+
 ## Common changes
 
 **A new command** (button, menu entry, shortcut)
 1. Add the action in `window/actions.py`.
-2. Add a shortcut in `app.py`, and a button or menu entry in `window/layout.py`.
+2. To give it a shortcut, add it to `core/shortcuts.py`.
+3. Add a button or menu entry in `window/layout.py`.
+
+**A new preference**
+1. Add it to `OPTIONS` in `core/settings.py`.
+2. Add its control in `widgets/preferences.py` (switch, buttons or slider, so a
+   pen can use it).
+3. Read `settings["name"]` where it matters.
 
 **A new tool**
 1. Name it in `tools.py`, with any options on `ToolState`.

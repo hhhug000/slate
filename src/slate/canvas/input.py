@@ -18,9 +18,8 @@ import time
 
 from gi.repository import Gdk, Gtk
 
-from slate.constants import TIP_OFF_PRESSURE, TIP_ON_PRESSURE
+from slate.constants import TIP_OFF_RATIO
 from slate.pen import stylus
-from slate.tools import SELECT
 
 STYLUS, DRAG, MIDDLE, TIP = "stylus", "drag", "middle", "pressure-tip"
 
@@ -199,7 +198,8 @@ class InputRouter:
         self._debug_count += 1
         if self._debug_count % 40 == 1:
             stylus.debug(f"stylus hover ({x:.0f},{y:.0f}) pressure={pressure if has_pressure else 'n/a'}")
-        lifted = not has_pressure or pressure <= TIP_OFF_PRESSURE
+        start_at = self.canvas.tools.settings["tip_pressure"]
+        lifted = not has_pressure or pressure <= start_at * TIP_OFF_RATIO
 
         if self.owner == TIP and self._owner_is_stale():
             stylus.debug("pressure-tip lift was never seen; finishing the old stroke")
@@ -213,7 +213,7 @@ class InputRouter:
                 self.move(TIP, self._pen_samples(gesture, x, y))
         elif lifted:
             self._tip_armed = True
-        elif self._tip_armed and pressure >= TIP_ON_PRESSURE and self._recover_if_stale():
+        elif self._tip_armed and pressure >= start_at and self._recover_if_stale():
             stylus.debug(f"pressure-tip down ({x:.0f},{y:.0f}) p={pressure:.3f}")
             self._tip_last_event = time.monotonic()
             _pressure, tilt = stylus.gesture_axes(gesture)
@@ -260,6 +260,8 @@ class InputRouter:
             self.canvas.pan_by(-dx, -dy)  # two fingers pan
         elif shift and not ctrl:
             self.canvas.pan_by(-(dy or dx) * 40.0, 0.0)
+        elif self.canvas.tools.settings["wheel"] == "scroll" and not ctrl:
+            self.canvas.pan_by(-dx * 40.0, -dy * 40.0)
         else:  # wheel, or Ctrl + touchpad: zoom at the pointer
             amount = dy if dy else dx
             per_unit = 0.008 if touchpad else 0.18
@@ -280,7 +282,10 @@ class InputRouter:
     def on_key(self, _controller, keyval, _keycode, state):
         if self.canvas.editor.active:
             return self.canvas.editor.handle_key(keyval, state)
-        return self.canvas.tools.tool == SELECT and self.canvas.selector.handle_key(keyval, state)
+        if keyval == Gdk.KEY_Escape and self.canvas.selection:  # other keys: see the window
+            self.canvas.selector.clear()
+            return True
+        return False
 
     # ----- --debug-input ----------------------------------------------------------
 

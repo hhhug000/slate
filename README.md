@@ -82,7 +82,20 @@ The buttons below add, move up or down, rename and delete the selected layer.
 Drawing, erasing, text editing and Clear only affect the selected layer.
 Undo brings back a deleted layer.
 
+## Preferences
+
+Open from the main menu or with Ctrl+comma.
+
+* **General:** light, dark or system style, dot grid, minimap, and whether the mouse wheel zooms or scrolls.
+* **Pen:** pressure and tilt, shape snapping and its hold time, and how firm a tap must be.
+* **Shortcuts:** click a command and press new keys. Single keys such as `E` work, so tablet
+  buttons can be mapped to tools; they are ignored while you type.
+
+Preferences are saved in `~/.config/slate/settings.json`.
+
 ## Controls
+
+These are the default shortcuts.
 
 | Action | Input |
 | --- | --- |

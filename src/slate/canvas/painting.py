@@ -26,7 +26,8 @@ class Painter:
         canvas.selector.prune_later()
         gesture = canvas.gesture
         hidden = gesture.hidden_items() if gesture else ()
-        key = (page.version, page.active, page.offset_x, page.offset_y, page.scale, width, height, bool(hidden))
+        key = (page.version, page.active, page.offset_x, page.offset_y, page.scale, width, height, bool(hidden),
+               canvas.tools.settings["show_grid"])
         if self._below is None or key != self._key:
             self._rebuild(cr.get_target(), width, height, hidden)
             self._key = key
@@ -62,7 +63,8 @@ class Painter:
         cr = cairo.Context(self._below)
         cr.set_source_rgb(*BACKGROUND)
         cr.paint()
-        draw_dot_grid(cr, width, height, page.offset_x, page.offset_y, page.scale)
+        if self.canvas.tools.settings["show_grid"]:
+            draw_dot_grid(cr, width, height, page.offset_x, page.offset_y, page.scale)
         self._draw_layers(cr, page.layers[:page.active + 1], hidden)
         above = page.layers[page.active + 1:]
         self._above = None

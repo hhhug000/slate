@@ -180,8 +180,9 @@ class Driver:
                 self.canvas.editor.insert(character)
 
     def key(self, keyval, ctrl=False):
-        """A key press delivered to the canvas."""
-        return self.canvas.input.on_key(None, keyval, 0, Gdk.ModifierType.CONTROL_MASK if ctrl else 0)
+        """A key press as GTK delivers it: the window first, then the canvas."""
+        state = Gdk.ModifierType.CONTROL_MASK if ctrl else Gdk.ModifierType(0)
+        return self.window_key(keyval, ctrl) or self.canvas.input.on_key(None, keyval, 0, state)
 
     def window_key(self, keyval, ctrl=False):
         """A key press seen by the window first (copy, paste, space)."""

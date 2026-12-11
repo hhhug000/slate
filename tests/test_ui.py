@@ -19,7 +19,7 @@ if RUN:
 
     from slate.app import SlateApp  # first: it selects the GTK version
     from slate import paths
-    from gi.repository import Gdk, Gio, Gtk
+    from gi.repository import Adw, Gdk, Gio, Gtk
     from slate.core.files import read_notebook, write_atomic
     from slate.core.geometry import bounds
     from slate.window import SlateWindow
@@ -35,7 +35,7 @@ def setUpModule():
     # A safety net: each test also redirects slate.paths. GLib reads these once.
     scratch = tempfile.mkdtemp(prefix="slate-ui-xdg-")
     unittest.addModuleCleanup(shutil.rmtree, scratch, True)
-    for name in ("XDG_DATA_HOME", "XDG_STATE_HOME"):
+    for name in ("XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME"):
         os.environ[name] = os.path.join(scratch, name)
     APP = SlateApp()
     APP.set_flags(Gio.ApplicationFlags.NON_UNIQUE)
@@ -62,6 +62,7 @@ class UiCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.folder, True)
         # Never touch the real user's files.
         for name, target in (("recent_file", self.path("state/recent.json")),
+                             ("settings_file", self.path("config/settings.json")),
                              ("old_library_dir", self.path("library"))):
             patcher = mock.patch.object(paths, name, lambda target=target: target)
             patcher.start()
@@ -71,11 +72,19 @@ class UiCase(unittest.TestCase):
         self.addCleanup(setattr, sys, "excepthook", sys.excepthook)
         sys.excepthook = lambda *error: (errors.append(error[1]), sys.__excepthook__(*error))
         self.addCleanup(lambda: self.assertEqual(errors, [], "errors inside GTK callbacks"))
+        self._open_window()
+        self.addCleanup(self._destroy)
+
+    def _open_window(self):
         self.window = SlateWindow(APP)
         self.window.present()
         pump(0.4)
         self.ui = Driver(self.window)
-        self.addCleanup(self._destroy)
+
+    def restart(self):
+        self.window.preferences.save_if_pending()
+        self._destroy()
+        self._open_window()
 
     def _destroy(self):
         self.window.destroy()
@@ -398,9 +407,10 @@ class ToolbarTests(UiCase):
 
 class WiringTests(UiCase):
     def test_every_shortcut_menu_entry_and_button_has_its_action(self):
+        from slate.core.shortcuts import COMMANDS
         from slate.window.layout import MAIN_MENU
 
-        names = [accel for accel in APP.ACCELS if accel.startswith("win.")]
+        names = [action for action in COMMANDS if action.startswith("win.")]
         names += [action for section in MAIN_MENU for _label, action in section]
         names += [w.get_action_name() for w in descendants(self.window)
                   if isinstance(w, Gtk.Button) and (w.get_action_name() or "").startswith("win.")]
@@ -453,6 +463,119 @@ class WiringTests(UiCase):
         ui.answer("Cancel")
         ui.tap_widget(ui.window.home.forget_button)
         self.assertEqual(ui.window.home.cards, {})
+
+
+class PreferencesTests(UiCase):
+    def open_preferences(self, page="general"):
+        self.ui.action("preferences")
+        dialog = self.window.preferences.dialog
+        dialog.set_visible_page_name(page)
+        pump(0.5)
+        return dialog
+
+    def press_in_capture(self, dialog, action, keyval, state=0):
+        capture = dialog.capture(action)
+        pump(0.3)
+        self.assertEqual(APP.get_accels_for_action("win.undo"), [], "shortcuts must be off while typing one")
+        dialog.on_capture_key(capture, action, keyval, Gdk.ModifierType(state))
+        pump(0.4)
+        return capture
+
+    def test_rebinding_updates_keys_tooltips_and_survives_restart(self):
+        ui = self.ui
+        pen = next(b for b in self.window.floatbar.tool_buttons if b.get_tooltip_text().startswith("Pen ("))
+        dialog = self.open_preferences("shortcuts")
+        self.press_in_capture(dialog, "win.tool::pen", Gdk.KEY_P)
+        self.assertEqual(self.window.settings.keys("win.tool::pen"), ["p"])
+        self.assertEqual(pen.get_tooltip_text(), "Pen (P)")
+        self.assertEqual(APP.get_accels_for_action("win.undo"), ["<Control>z"])
+        dialog.close()
+        pump(0.4)
+        ui.tool("eraser")
+        self.assertTrue(ui.key(Gdk.KEY_p))
+        self.assertEqual(ui.tools.tool, "pen")
+        self.restart()
+        self.assertEqual(self.window.settings.keys("win.tool::pen"), ["p"])
+
+    def test_a_single_key_shortcut_never_steals_typing(self):
+        ui = self.ui
+        self.window.settings.set_keys("win.tool::eraser", ["e"])
+        self.assertEqual(APP.get_accels_for_action("win.tool::eraser"), [])
+        ui.tool("text")
+        ui.click(300, 300)
+        self.assertFalse(ui.window_key(Gdk.KEY_e))  # goes on to the text
+        self.assertEqual(ui.tools.tool, "text")
+
+    def test_conflicts_move_only_after_asking(self):
+        dialog = self.open_preferences("shortcuts")
+        settings = self.window.settings
+        self.press_in_capture(dialog, "win.redo", Gdk.KEY_z, Gdk.ModifierType.CONTROL_MASK)
+        self.assertEqual(settings.keys("win.undo"), ["<Control>z"])
+        visible = self.window.get_visible_dialog()
+        next(w for w in descendants(visible) if isinstance(w, Gtk.Button) and w.get_label() == "Move").emit("clicked")
+        pump(0.4)
+        self.assertEqual((settings.keys("win.undo"), settings.keys("win.redo")), ([], ["<Control>z"]))
+        self.ui.tap_widget(dialog.reset_all)
+        self.assertEqual(settings.keys("win.undo"), ["<Control>z"])
+
+    def test_remove_and_reserved_keys(self):
+        dialog = self.open_preferences("shortcuts")
+        settings = self.window.settings
+        capture = dialog.capture("win.undo")
+        pump(0.3)
+        for keyval in (Gdk.KEY_space, Gdk.KEY_Shift_L, Gdk.KEY_Tab):
+            dialog.on_capture_key(capture, "win.undo", keyval, Gdk.ModifierType(0))
+        self.assertEqual(settings.keys("win.undo"), ["<Control>z"])
+        dialog.on_capture_key(capture, "win.undo", Gdk.KEY_BackSpace, Gdk.ModifierType(0))
+        pump(0.4)
+        self.assertEqual(settings.keys("win.undo"), [])
+        self.assertEqual(APP.get_accels_for_action("win.undo"), [])
+
+    def test_pen_can_work_every_kind_of_control(self):
+        ui = self.ui
+        dialog = self.open_preferences()
+        settings = self.window.settings
+        ui.tap_widget(dialog.switches["show_grid"])
+        pump(0.4)  # the switch animates before it changes
+        self.assertFalse(settings["show_grid"])
+        ui.tap_widget(dialog.choices["wheel"]["scroll"])
+        self.assertEqual(settings["wheel"], "scroll")
+        ui.tap_widget(dialog.choices["color_scheme"]["dark"])
+        self.assertTrue(Adw.StyleManager.get_default().get_dark())
+        ui.tap_widget(dialog.switches["show_minimap"])
+        pump(0.4)
+        self.assertFalse(self.window.navigator.map_frame.get_visible())
+        dialog.set_visible_page_name("pen")
+        pump(0.5)
+        ui.tap_widget(dialog.scales["snap_hold"][0])  # tap the middle of the slider
+        self.assertAlmostEqual(settings["snap_hold"], 0.9, delta=0.11)
+        dialog.set_visible_page_name("shortcuts")
+        pump(0.5)
+        ui.tap_widget(dialog.key_rows["win.tool::pen"][0])  # a row opens the capture prompt
+        pump(0.4)
+        prompt = self.window.get_visible_dialog()
+        self.assertIn("Pen", prompt.get_heading())
+        ui.answer("Cancel")
+        self.assertEqual(APP.get_accels_for_action("win.undo"), ["<Control>z"])
+
+    def test_pen_options_and_preferences_stay_in_step(self):
+        ui = self.ui
+        ui.action("preferences")
+        dialog = self.window.preferences.dialog
+        self.window.activate_action("win.snap", None)
+        pump(0.2)
+        self.assertFalse(dialog.switches["snap"].get_active())
+        dialog.switches["snap"].set_active(True)
+        pump(0.2)
+        self.assertTrue(self.window.lookup_action("snap").get_state().get_boolean())
+
+    def test_settings_change_how_drawing_behaves(self):
+        ui = self.ui
+        self.window.settings["tip_pressure"] = 0.2
+        ui.pen_pressure_only(wave(100, 100), pressure=0.1)
+        self.assertEqual(ui.page.items, [])
+        ui.pen_pressure_only(wave(100, 100), pressure=0.5)
+        self.assertEqual(len(ui.page.items), 1)
 
 
 class FileTests(UiCase):
