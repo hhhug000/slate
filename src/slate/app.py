@@ -32,6 +32,8 @@ class SlateApp(Adw.Application):
         "win.tool::shape": ["<Control>5"],
         "win.tool::text": ["<Control>6"],
         "win.tool::select": ["<Control>7"],
+        "win.tool::highlighter": ["<Control>8"],
+        "win.tool::laser": ["<Control>9"],
         "win.export-pdf": ["<Control>e"],
         "win.export-png": ["<Control><Shift>e"],
         "win.thinner": ["<Control>bracketleft"],

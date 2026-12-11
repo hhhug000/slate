@@ -14,7 +14,7 @@ from slate.library import Document, Library
 from slate.media import MediaError, PdfDocument, prepare_image
 from slate.model import ImageItem, Page
 from slate.navigator import Navigator
-from slate.toolopts import ToolOptions
+from slate.toolopts import PAGES, ToolOptions
 from slate.penclick import PenClickBridge
 from slate.storage import deserialize_notebook, serialize_notebook
 from slate.tools import ToolState
@@ -255,11 +255,16 @@ class SlateWindow(Adw.ApplicationWindow):
                 canvas.commit_text()
             if self.tools.tool != "select":
                 canvas.clear_selection()
+            if self.tools.tool != "laser":
+                canvas.clear_laser()
             canvas.update_cursor()
             canvas.queue_draw()  # show/hide the eraser outline
         if self.options.shown and self.options.current not in (self.tools.tool, "color"):
             self.options.hide_options()
         self._update_selection_bar()
+        # Show the new tool's own color (the highlighter has a separate one).
+        self.lookup_action("color").set_state(GLib.Variant("s", self.tools.color_key))
+        self.floatbar.refresh()
 
     def _on_color_state(self, action, value):
         action.set_state(value)
@@ -279,7 +284,7 @@ class SlateWindow(Adw.ApplicationWindow):
         return handler
 
     def _on_tool_button_clicked(self, tool):
-        if self.options.shown and self.options.current == tool:
+        if tool not in PAGES or (self.options.shown and self.options.current == tool):
             self.options.hide_options()
         else:
             self.options.show_for(tool)
@@ -424,6 +429,7 @@ class SlateWindow(Adw.ApplicationWindow):
             if tab is not selected:
                 tab.get_child().commit_text()  # text typed on a page you left is kept
                 tab.get_child().clear_selection()
+                tab.get_child().clear_laser()
         canvas = self.current_canvas()
         if canvas:
             canvas.update_cursor()

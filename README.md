@@ -84,6 +84,8 @@ Undo brings back a deleted layer.
 | Action | Input |
 | --- | --- |
 | Draw | Stylus tip, or left mouse drag |
+| Highlight | Highlighter tool. Its button opens its colors; the thickness slider sets its width |
+| Point without drawing | Laser tool: drag for a trail that fades. Nothing is saved |
 | Straight line or arrow | Line tool, drag. Hold Shift to snap the angle |
 | Rectangle, ellipse, triangle | Shape tool, drag. Hold Shift for a square or circle |
 | Type text | Text tool, click and type. Enter adds a line; Esc, Ctrl+Enter or clicking elsewhere finishes. Click existing text to edit it |
@@ -106,6 +108,7 @@ Undo brings back a deleted layer.
 | Undo / redo | Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) |
 | Pen / stroke eraser / pixel eraser | Ctrl+1 / Ctrl+2 / Ctrl+3 |
 | Line / shape / text | Ctrl+4 / Ctrl+5 / Ctrl+6 |
+| Highlighter / laser | Ctrl+8 / Ctrl+9 |
 | Thinner / thicker stroke | Ctrl+[ / Ctrl+], or the slider in the floating toolbar |
 | Home | Ctrl+H |
 | Fullscreen | F11, or the button in the top bar |

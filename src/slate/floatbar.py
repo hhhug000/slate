@@ -4,11 +4,13 @@ import math
 
 from gi.repository import GLib, Gtk
 
-from slate.constants import BACKGROUND, COLORS, MAX_WIDTH, MIN_WIDTH
+from slate.constants import BACKGROUND, COLORS, HIGHLIGHT_WIDTH_FACTOR, MAX_WIDTH, MIN_WIDTH
 
 TOOLS = (
     ("select", "slate-select-symbolic", "Select and move (Ctrl+7)"),
     ("pen", "document-edit-symbolic", "Pen (Ctrl+1)"),
+    ("highlighter", "slate-highlighter-symbolic", "Highlighter (Ctrl+8)"),
+    ("laser", "slate-laser-symbolic", "Laser pointer (Ctrl+9)"),
     ("line", "slate-line-symbolic", "Line (Ctrl+4, Shift snaps the angle)"),
     ("shape", "slate-shape-symbolic", "Shape (Ctrl+5)"),
     ("text", "slate-text-symbolic", "Text (Ctrl+6)"),
@@ -104,7 +106,8 @@ class FloatingToolbar(Gtk.Box):
         self.preview.set_tooltip_text(text)
 
     def _draw_preview(self, _area, cr, width, height):
-        diameter = min(self.tools.base_width, min(width, height) - 2)
+        size = self.tools.base_width * (HIGHLIGHT_WIDTH_FACTOR if self.tools.tool == "highlighter" else 1.0)
+        diameter = min(size, min(width, height) - 2)
         # Paper-colored backing so dark inks stay visible on a dark toolbar.
         cr.set_source_rgb(*BACKGROUND)
         cr.arc(width / 2.0, height / 2.0, min(width, height) / 2.0, 0, 2 * math.pi)

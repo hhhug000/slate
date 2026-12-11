@@ -5,7 +5,7 @@ import math
 import cairo
 from gi.repository import Pango, PangoCairo
 
-from slate.constants import GRID_DOT, GRID_MIN_PX, GRID_WORLD_SPACING, WIDTH_TOLERANCE
+from slate.constants import GRID_DOT, GRID_MIN_PX, GRID_WORLD_SPACING, HIGHLIGHT_MAX_ALPHA, WIDTH_TOLERANCE
 from slate.media import surfaces
 from slate.model import ImageItem, Line, Shape, Stroke, TextItem
 
@@ -84,6 +84,8 @@ def draw_stroke(cr, stroke, scale=1.0):
 
     if translucent:
         cr.pop_group_to_source()
+        if a <= HIGHLIGHT_MAX_ALPHA:
+            cr.set_operator(cairo.Operator.MULTIPLY)  # dark ink and text stay dark
         cr.paint_with_alpha(a)
         cr.restore()
 

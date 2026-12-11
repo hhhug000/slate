@@ -7,6 +7,8 @@ LINE = "line"
 SHAPE = "shape"
 TEXT = "text"
 SELECT = "select"
+HIGHLIGHTER = "highlighter"
+LASER = "laser"
 STROKE_ERASER = "eraser"  # removes whole items on contact
 PIXEL_ERASER = "pixel-eraser"  # cuts away only what the eraser covers
 ERASERS = (STROKE_ERASER, PIXEL_ERASER)
@@ -21,7 +23,8 @@ class ToolState:
     def __init__(self):
         self.tool = PEN
         self.eraser_kind = STROKE_ERASER  # last eraser picked; used by the pen's eraser end
-        self.color_key = "charcoal"
+        self._ink_color = "charcoal"
+        self._highlight_color = "yellow"
         self.base_width = DEFAULT_WIDTH  # stroke thickness in screen px at full pressure
         self.space_held = False
         self.shift_held = False  # constrains lines to 15° steps, shapes to square/circle
@@ -34,6 +37,18 @@ class ToolState:
         self.shape_kind = "rect"  # shape: rect | ellipse | triangle
         self.fill = "none"  # shape: none | tint | solid
         self.text_size = "medium"  # text: key of TEXT_SIZES
+
+    @property
+    def color_key(self):
+        """Color of the current tool; the highlighter remembers its own."""
+        return self._highlight_color if self.tool == HIGHLIGHTER else self._ink_color
+
+    @color_key.setter
+    def color_key(self, key):
+        if self.tool == HIGHLIGHTER:
+            self._highlight_color = key
+        else:
+            self._ink_color = key
 
     @property
     def is_eraser(self):

@@ -9,6 +9,9 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 from slate import stylus
 from slate.constants import (
     BACKGROUND,
+    HIGHLIGHT_ALPHA,
+    HIGHLIGHT_WIDTH_FACTOR,
+    LASER_FADE_SECONDS,
     MAX_SCALE,
     MIN_POINT_DIST_PX,
     MIN_SCALE,
@@ -21,7 +24,7 @@ from slate.constants import (
 from slate.model import ImageItem, Line, Shape, Stroke, TextItem, erase_item, item_hit
 from slate.render import draw_dot_grid, draw_item, measure_text, text_layout
 from slate.selection import bounds, items_in_lasso, topmost_at, transform_item
-from slate.tools import ARROWS, LINE, PIXEL_ERASER, SELECT, SHAPE, TEXT
+from slate.tools import ARROWS, HIGHLIGHTER, LASER, LINE, PIXEL_ERASER, SELECT, SHAPE, TEXT
 
 # Input sources that can own a gesture.
 STYLUS, DRAG, MIDDLE, TIP = "stylus", "drag", "middle", "pressure-tip"
@@ -93,6 +96,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
         self._tap_page = None  # PDF page to select if this press is only a tap
         self._drag_transform = None  # (factor, origin, dx, dy) while moving/resizing
         self._last_tap = None  # (time, x, y) of the previous select-tool press
+        self._trails = []  # laser: lists of (world x, world y, time)
+        self._laser_timer = None
 
         self.set_hexpand(True)
         self.set_vexpand(True)
@@ -248,8 +253,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
             name = "grabbing"
         elif self.tools.space_held:
             name = "grab"
-        elif self._show_eraser_ring():
-            name = "none"  # the eraser outline is the cursor
+        elif self._show_eraser_ring() or self.tools.tool == LASER:
+            name = "none"  # the eraser outline / laser dot is the cursor
         elif self.tools.tool == TEXT:
             name = "text"
         elif self.tools.tool == SELECT:
@@ -287,6 +292,10 @@ class InfiniteCanvas(Gtk.DrawingArea):
             self.on_press()
         if self.tools.space_held or owner == MIDDLE:
             self._start_pan()
+        elif self.tools.tool == LASER and not erase:  # changes nothing, so any layer
+            self._mode = "laser"
+            self._trails.append([])
+            self._add_laser_point(x, y)
         elif not self.page.layer.visible:
             self._mode = "noop"  # nothing can be changed on a hidden layer
             if self.on_blocked is not None:
@@ -329,6 +338,9 @@ class InfiniteCanvas(Gtk.DrawingArea):
                 self._erase_at(sx, sy)
         elif self._mode == "shape":
             self._update_shape(x, y)
+        elif self._mode == "laser":
+            for sample in samples:
+                self._add_laser_point(sample[0], sample[1])
         elif self._mode in ("lasso", "move", "resize"):
             self._select_motion(x, y)
 
@@ -391,7 +403,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
     def _start_stroke(self):
         self._mode = "draw"
         r, g, b = self.tools.rgb
-        self._live = Stroke((r, g, b, 1.0))
+        self._live = Stroke((r, g, b, HIGHLIGHT_ALPHA if self.tools.tool == HIGHLIGHTER else 1.0))
         self._live_tilt_sum = 0.0
         self._live_tilt_n = 0
 
@@ -410,6 +422,11 @@ class InfiniteCanvas(Gtk.DrawingArea):
         stroke = self._live
         scale = self.page.scale
         wx, wy = self.screen_to_world(sx, sy)
+        if stroke.color[3] == HIGHLIGHT_ALPHA:  # highlighter: even width, no tilt shading
+            if not stroke.points or math.hypot(wx - stroke.points[-1][0],
+                                               wy - stroke.points[-1][1]) * scale >= MIN_POINT_DIST_PX:
+                stroke.add_point(wx, wy, self.tools.base_width * HIGHLIGHT_WIDTH_FACTOR / scale)
+            return
         if not self.tools.pressure:
             pressure = DEFAULT_PRESSURE
         width_px = self.tools.base_width * stylus.pressure_to_width_factor(pressure)
@@ -895,6 +912,52 @@ class InfiniteCanvas(Gtk.DrawingArea):
         cr.set_line_width(max(1.5 / scale, edit.size * 0.06))
         cr.stroke()
 
+    # ----- laser pointer ----------------------------------------------------------
+
+    def _add_laser_point(self, sx, sy):
+        wx, wy = self.screen_to_world(sx, sy)
+        self._trails[-1].append((wx, wy, time.monotonic()))
+        if self._laser_timer is None:
+            self._laser_timer = GLib.timeout_add(16, self._fade_laser)
+        self.queue_draw()
+
+    def _fade_laser(self):
+        oldest = time.monotonic() - LASER_FADE_SECONDS
+        keep_last = self._mode == "laser"  # the trail being drawn may be briefly empty
+        trails = [[p for p in trail if p[2] > oldest] for trail in self._trails]
+        self._trails = [t for i, t in enumerate(trails) if t or (keep_last and i == len(trails) - 1)]
+        self.queue_draw()
+        if any(self._trails):
+            return GLib.SOURCE_CONTINUE
+        self._laser_timer = None
+        return GLib.SOURCE_REMOVE
+
+    def clear_laser(self):
+        self._trails = [[]] if self._mode == "laser" else []
+        self.queue_draw()
+
+    def _draw_laser(self, cr):
+        now = time.monotonic()
+        cr.save()
+        cr.set_line_cap(cairo.LineCap.ROUND)
+        for trail in self._trails:
+            for (ax, ay, _at), (bx, by, bt) in zip(trail, trail[1:]):
+                life = max(0.0, 1.0 - (now - bt) / LASER_FADE_SECONDS)
+                start, end = self.world_to_screen(ax, ay), self.world_to_screen(bx, by)
+                for width, alpha in ((11.0, 0.22), (4.0, 0.95)):  # glow, then core
+                    cr.set_source_rgba(1.0, 0.1, 0.1, alpha * life)
+                    cr.set_line_width(width * (0.4 + 0.6 * life))
+                    cr.move_to(*start)
+                    cr.line_to(*end)
+                    cr.stroke()
+        if self.tools.tool == LASER and (self._hover or self._mode == "laser"):
+            x, y = self._pointer
+            for radius, alpha in ((10.0, 0.25), (4.5, 1.0)):
+                cr.arc(x, y, radius, 0, 2 * math.pi)
+                cr.set_source_rgba(1.0, 0.1, 0.1, alpha)
+                cr.fill()
+        cr.restore()
+
     # ----- eraser outline ----------------------------------------------------------
 
     def _show_eraser_ring(self):
@@ -930,7 +993,7 @@ class InfiniteCanvas(Gtk.DrawingArea):
             changed = True
         if changed:
             self.update_cursor()
-        if changed or self._show_eraser_ring():
+        if changed or self._show_eraser_ring() or self.tools.tool == LASER:
             self.queue_draw()
 
     # ----- Gtk.GestureStylus -------------------------------------------------------
@@ -1147,6 +1210,8 @@ class InfiniteCanvas(Gtk.DrawingArea):
             self._draw_selection(cr)
         if self._show_eraser_ring():
             self._draw_eraser_ring(cr)
+        if self._trails or self.tools.tool == LASER:
+            self._draw_laser(cr)
 
     def _prune_selection_quietly(self):
         """Like _prune_selection but safe during a draw (no widget changes)."""

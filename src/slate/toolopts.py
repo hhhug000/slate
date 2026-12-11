@@ -9,11 +9,12 @@ import math
 from gi.repository import GLib, Gtk
 
 from slate.constants import COLORS, PALETTE_COLUMNS
-from slate.tools import (LINE, MAX_ERASER_RADIUS, MIN_ERASER_RADIUS, PEN, PIXEL_ERASER, SELECT, SHAPE,
+from slate.tools import (HIGHLIGHTER, LINE, MAX_ERASER_RADIUS, MIN_ERASER_RADIUS, PEN, PIXEL_ERASER, SELECT, SHAPE,
                          STROKE_ERASER, TEXT)
 
 # tool (or "color" for the color dot) -> stack page
-PAGES = {"color": "color", SELECT: "select", PEN: "pen", STROKE_ERASER: "eraser", PIXEL_ERASER: "eraser", LINE: "line", SHAPE: "shape", TEXT: "text"}
+# The laser has no options. The highlighter's are its colors.
+PAGES = {"color": "color", HIGHLIGHTER: "color", SELECT: "select", PEN: "pen", STROKE_ERASER: "eraser", PIXEL_ERASER: "eraser", LINE: "line", SHAPE: "shape", TEXT: "text"}
 ERASER_PREVIEW = 44
 
 

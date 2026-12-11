@@ -55,6 +55,10 @@ TIP_OFF_PRESSURE = 0.012
 TILT_DEADZONE = 0.35  # normalized tilt below this is "pen held normally"
 TILT_MAX_WIDEN = 0.45  # +45% width at full tilt
 TILT_MIN_ALPHA = 0.72  # alpha at full tilt
+HIGHLIGHT_ALPHA = 0.4  # strokes at or below HIGHLIGHT_MAX_ALPHA render as highlighter
+HIGHLIGHT_MAX_ALPHA = 0.5
+HIGHLIGHT_WIDTH_FACTOR = 7.0  # times the thickness slider
+LASER_FADE_SECONDS = 1.2
 
 CSS = """
 .swatch { min-width: 16px; min-height: 16px; border-radius: 999px;
