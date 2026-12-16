@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>uk.co.haaxman.hugo.slate</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+
+  <name>Slate</name>
+  <summary>Draw and take notes on an infinite canvas</summary>
+  <developer id="uk.co.haaxman.hugo">
+    <name>Hugo Haaxman</name>
+  </developer>
+
+  <description>
+    <p>Slate is an infinite-canvas whiteboard for notes, drawing and teaching with drawing tablet support.</p>
+    <ul>
+      <li>Pen, highlighter, laser pointer, shapes, lines, arrows and text</li>
+      <li>Pressure and tilt support, with snapping of hand-drawn shapes</li>
+      <li>Layers</li>
+      <li>Import pictures and PDFs and write on them</li>
+      <li>Export pages as PNG or PDF</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">uk.co.haaxman.hugo.slate.desktop</launchable>
+  <url type="homepage">https://github.com/hhhug000/slate</url>
+  <url type="bugtracker">https://github.com/hhhug000/slate/issues</url>
+  <url type="help">https://github.com/hhhug000/slate/wiki</url>
+  <url type="vcs-browser">https://github.com/hhhug000/slate</url>
+
+  <provides>
+    <binary>slate</binary>
+    <mediatype>application/x-slate</mediatype>
+  </provides>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.3.0" date="2026-12-11"/>
+  </releases>
+</component>

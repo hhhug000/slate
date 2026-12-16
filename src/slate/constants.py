@@ -1,6 +1,6 @@
 """Presets and tuning values shared across Slate."""
 
-APP_ID = "io.github.slate_whiteboard.Slate"
+APP_ID = "uk.co.haaxman.hugo.slate"
 FILE_FORMAT = "slate"
 FILE_VERSION = 4
 

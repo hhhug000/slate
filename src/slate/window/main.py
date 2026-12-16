@@ -6,6 +6,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 
 from slate import __version__, paths
 from slate.canvas import InfiniteCanvas
+from slate.constants import APP_ID
 from slate.core.files import Document, OldLibrary, Recent, title_for
 from slate.core.page import Page
 from slate.core.settings import Settings
@@ -330,8 +331,8 @@ class SlateWindow(Adw.ApplicationWindow):
     def show_about(self):
         Adw.AboutDialog(
             application_name="Slate",
-            application_icon="accessories-text-editor",
+            application_icon=APP_ID,
             version=__version__,
-            comments="An infinite whiteboard for teaching with a drawing tablet.",
+            comments="Draw and take notes on an infinite canvas",
             license_type=Gtk.License.APACHE_2_0,
         ).present(self)

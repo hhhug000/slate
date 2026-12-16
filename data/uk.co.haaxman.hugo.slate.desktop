@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Slate
+GenericName=Whiteboard
+Comment=Draw and take notes on an infinite canvas
+Exec=slate %F
+Icon=uk.co.haaxman.hugo.slate
+Terminal=false
+Categories=Graphics;Education;
+Keywords=whiteboard;draw;sketch;notes;tablet;stylus;pen;
+MimeType=application/x-slate;application/pdf;image/png;image/jpeg;image/webp;image/gif;
+StartupNotify=true

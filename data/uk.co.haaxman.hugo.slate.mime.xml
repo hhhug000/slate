@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-slate">
+    <comment>Slate whiteboard page</comment>
+    <sub-class-of type="application/json"/>
+    <icon name="uk.co.haaxman.hugo.slate"/>
+    <glob pattern="*.slate"/>
+  </mime-type>
+</mime-info>
